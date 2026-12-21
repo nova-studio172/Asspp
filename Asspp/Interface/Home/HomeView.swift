@@ -119,6 +119,17 @@ struct HomeView: View {
             }
         }
 
+        if let ipa = store.lastDownloadedIPA {
+            Section {
+                ShareLink(item: ipa) {
+                    Label("Share Downloaded IPA", systemImage: "square.and.arrow.up")
+                }
+                Text("The IPA is also in the Downloads tab, where you can install it.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+        }
+
         Section {
             if account == nil {
                 ContentUnavailableView(
@@ -189,12 +200,20 @@ struct HomeView: View {
                             .font(.caption2.weight(.semibold))
                             .foregroundStyle(.orange)
                     }
-                    Button("Get") {
-                        guard let account else { return }
-                        Task { await store.downloadPurchased(app, account: account) }
+                    if let fraction = store.purchasedDownloadProgress[app.id] {
+                        ProgressView(value: fraction)
+                            .frame(width: 64)
+                        Text("\(Int(fraction * 100))%")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        Button("Get") {
+                            guard let account else { return }
+                            Task { await store.downloadPurchased(app, account: account) }
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
                     }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
                 }
             }
             .padding(.vertical, 2)

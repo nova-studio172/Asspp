@@ -63,7 +63,7 @@ struct TestFlightClientService: TestFlightService {
         )
         let body: [String: Any] = [
             "deviceModel": Self.deviceModel,
-            "deviceName": Self.deviceName,
+            "deviceName": "TestFlight",
             "dsId": Int64(store.directoryServicesID) ?? 0,
             "deviceVendorId": Self.vendorID,
             "storeFrontIdentifier": String(store.storeFront.split(separator: ",").first ?? ""),
@@ -74,7 +74,8 @@ struct TestFlightClientService: TestFlightService {
         let (data, response) = try await URLSession.shared.data(for: request)
         guard let http = response as? HTTPURLResponse, (200 ..< 300).contains(http.statusCode) else {
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-            throw TestFlightError.sessionFailed("HTTP \(status) \(String(data: data, encoding: .utf8) ?? "")")
+            let diag = "cookies=\(cookieDict.count) amdLen=\(store.amd?.count ?? 0) amdMLen=\(store.amdM?.count ?? 0) dsidLen=\(store.directoryServicesID.count) storeFront=\(StoreFrontID.normalized(store.storeFront)) tokenLen=\(store.passwordToken.count)"
+            throw TestFlightError.sessionFailed("HTTP \(status) [\(diag)] \(String(data: data, encoding: .utf8) ?? "")")
         }
         let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
         let json = (root["data"] as? [String: Any]) ?? root
@@ -157,7 +158,7 @@ struct TestFlightClientService: TestFlightService {
         // exported; send the install request without it and surface
         // Apple's error verbatim if it is required.
         request.httpBody = try JSONSerialization.data(withJSONObject: [
-            "deviceName": Self.deviceName,
+            "deviceName": "TestFlight",
             "isFromAutoUpdate": false,
             "storefrontId": String(session.store.storeFront.split(separator: ",").first ?? ""),
             "udid": Self.vendorID.replacingOccurrences(of: "-", with: "").lowercased(),
@@ -188,6 +189,7 @@ struct TestFlightClientService: TestFlightService {
     private func applyCommonHeaders(_ request: inout URLRequest, store: StoreSession) {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue("en-US", forHTTPHeaderField: "Accept-Language")
         request.setValue("TestFlight/3.2.1 (iPhone; iOS 17.0; Scale/3.00)", forHTTPHeaderField: "User-Agent")
         request.setValue(store.storeFront, forHTTPHeaderField: "X-Apple-Store-Front")
         request.setValue(Self.deviceModel, forHTTPHeaderField: "X-Apple-Device-Model")
@@ -214,12 +216,15 @@ struct TestFlightClientService: TestFlightService {
 
     // MARK: - Device identity
 
+    /// Hardware identifier (e.g. "iPhone16,2"); the protocol expects
+    /// this form, not UIDevice.model ("iPhone").
     private static var deviceModel: String {
-        #if os(iOS)
-        UIDevice.current.model
-        #else
-        "iPhone"
-        #endif
+        var systemInfo = utsname()
+        uname(&systemInfo)
+        let machine = withUnsafeBytes(of: &systemInfo.machine) { raw in
+            String(cString: raw.baseAddress!.assumingMemoryBound(to: CChar.self))
+        }
+        return machine.isEmpty ? "iPhone" : machine
     }
 
     private static var deviceName: String {

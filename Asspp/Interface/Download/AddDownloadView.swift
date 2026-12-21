@@ -70,7 +70,7 @@ struct AddDownloadView: View {
                     guard let account else { return }
                     searchKeyFocused = false
                     do {
-                        guard let countryCode = ApplePackage.Configuration.countryCode(for: account.account.store) else { return }
+                        guard let countryCode = ApplePackage.Configuration.countryCode(for: StoreFrontID.normalized(account.account.store)) else { return }
                         let software = try await ApplePackage.Lookup.lookup(bundleID: bundleID, countryCode: countryCode)
                         let appPackage = AppStore.AppPackage(software: software)
                         try await dvm.startDownload(for: appPackage, accountID: account.id)

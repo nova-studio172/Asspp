@@ -72,7 +72,7 @@
             installedApps[device.id, default: []].insert(InstalledAppInfo(
                 package: package,
                 storeID: account.store,
-                region: ApplePackage.Configuration.countryCode(for: account.store) ?? "--",
+                region: ApplePackage.Configuration.countryCode(for: StoreFrontID.normalized(account.store)) ?? "--",
                 accountID: account.appleId,
             ))
         }

@@ -97,7 +97,7 @@ struct AddAccountView: View {
                             email: session.email,
                             password: password,
                             appleId: session.email,
-                            store: session.storeFront,
+                            store: StoreFrontID.normalized(session.storeFront),
                             firstName: session.name,
                             lastName: "",
                             passwordToken: session.passwordToken,

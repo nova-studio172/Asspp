@@ -78,6 +78,54 @@ class Downloads {
         return request
     }
 
+
+    // MARK: - External (FFI) download projection
+
+    /// Registers an in-progress download driven outside Digger so it
+    /// is visible in the Downloads tab from the moment it starts.
+    @discardableResult
+    func beginExternalDownload(account: AppStore.UserAccount, package: AppStore.AppPackage) -> PackageManifest {
+        if let existing = manifests.first(where: {
+            $0.package.id == package.id && $0.state.status == .downloading
+        }) {
+            return existing
+        }
+        let manifest = PackageManifest(account: account, package: package)
+        manifest.state.status = .downloading
+        manifest.state.percent = 0
+        manifests.append(manifest)
+        refreshRunningTaskCount()
+        saveManifests()
+        return manifest
+    }
+
+    func updateExternalDownload(_ manifest: PackageManifest, percent: Double) {
+        guard manifest.state.status == .downloading else { return }
+        manifest.state.percent = min(max(percent, 0), 1)
+    }
+
+    /// Copies the finished IPA into the Packages store and marks the
+    /// manifest completed; PackageView can then install/share it.
+    func finishExternalDownload(_ manifest: PackageManifest, ipaAt fileURL: URL) throws {
+        let target = manifest.targetLocation
+        try FileManager.default.createDirectory(
+            at: target.deletingLastPathComponent(), withIntermediateDirectories: true
+        )
+        try? FileManager.default.removeItem(at: target)
+        if fileURL.standardizedFileURL != target.standardizedFileURL {
+            try FileManager.default.copyItem(at: fileURL, to: target)
+        }
+        manifest.state.complete()
+        refreshRunningTaskCount()
+        saveManifests()
+    }
+
+    func failExternalDownload(_ manifest: PackageManifest, message: String) {
+        manifest.state.error = message
+        refreshRunningTaskCount()
+        saveManifests()
+    }
+
     func suspend(request: PackageManifest) {
         logger.info("suspending download request id: \(request.id)")
         DiggerManager.shared.stopTask(for: request.url)

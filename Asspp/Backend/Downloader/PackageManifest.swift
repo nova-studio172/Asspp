@@ -72,6 +72,19 @@ class PackageManifest: Identifiable, Codable, Hashable, Equatable {
         creation = .init()
     }
 
+    /// Manifest for an IPA produced outside the Digger pipeline
+    /// (ipatool-rs core / TestFlight). The finished file is copied to
+    /// `targetLocation`, so Downloads tab, PackageView install and
+    /// share actions work exactly like legacy downloads.
+    init(account: AppStore.UserAccount, package: AppStore.AppPackage) {
+        self.account = account
+        self.package = package
+        url = URL(fileURLWithPath: "/dev/null")
+        signatures = []
+        iTunesMetadata = Data()
+        creation = .init()
+    }
+
     required init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         id = try container.decode(UUID.self, forKey: .id)

@@ -36,7 +36,7 @@ struct AccountDetailView: View {
             }
             Section {
                 Button { copyToClipboard(account?.account.store) } label: {
-                    Text("\(account?.account.store ?? "") - \(ApplePackage.Configuration.countryCode(for: account?.account.store ?? "") ?? "Unknown")")
+                    Text("\(StoreFrontID.normalized(account?.account.store ?? "")) - \(ApplePackage.Configuration.countryCode(for: StoreFrontID.normalized(account?.account.store ?? "")) ?? "Unknown")")
                 }
                 .foregroundStyle(.primary)
             } header: {
@@ -57,8 +57,17 @@ struct AccountDetailView: View {
                 Text("This ID, combined with a random seed generated on this device, can be used to download packages from the App Store.")
             }
             Section {
-                SecureField(text: .constant(account?.account.passwordToken ?? "")) {
-                    Text("Password Token")
+                HStack {
+                    Text((account?.account.passwordToken.isEmpty ?? true)
+                        ? String(localized: "Not set")
+                        : String(repeating: "•", count: min(24, account?.account.passwordToken.count ?? 0)))
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    if let token = account?.account.passwordToken, !token.isEmpty {
+                        Button { copyToClipboard(token) } label: {
+                            Image(systemName: "doc.on.doc")
+                        }
+                    }
                 }
                 AsyncButton {
                     do {

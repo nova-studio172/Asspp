@@ -59,7 +59,7 @@ enum StoreDownloadService {
         let session = URLSession(configuration: configuration, delegate: NoRedirect(), delegateQueue: nil)
         defer { session.invalidateAndCancel() }
         do {
-            let region = Configuration.countryCode(for: account.store)
+            let region = Configuration.countryCode(for: StoreFrontID.normalized(account.store))
             var effectiveVersion = version
             let response = try await StoreDownloadProtocol.fetchWithFallback(version: version) { endpoint, requestedVersion in
                 effectiveVersion = requestedVersion

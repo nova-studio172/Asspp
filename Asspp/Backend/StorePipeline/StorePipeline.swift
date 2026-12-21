@@ -38,7 +38,7 @@ protocol PurchasedService: Sendable {
     func fetchPurchased(account: AppStore.UserAccount) async throws -> [PurchasedApp]
     /// Downloads the IPA (license + SINF handled by the core) and
     /// returns the local file URL.
-    func download(_ app: PurchasedApp, account: AppStore.UserAccount) async throws -> URL
+    func download(_ app: PurchasedApp, account: AppStore.UserAccount, progress: @escaping @Sendable (Double) -> Void) async throws -> URL
 }
 
 /// TestFlight is not part of ipatool. This is a separate client
@@ -67,7 +67,7 @@ struct UnimplementedPurchasedService: PurchasedService {
         throw StorePipelineError.notImplemented("Purchased sync")
     }
 
-    func download(_ app: PurchasedApp, account: AppStore.UserAccount) async throws -> URL {
+    func download(_ app: PurchasedApp, account: AppStore.UserAccount, progress: @escaping @Sendable (Double) -> Void) async throws -> URL {
         throw StorePipelineError.notImplemented("Purchased download")
     }
 }

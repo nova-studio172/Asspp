@@ -52,6 +52,18 @@ struct StoreSession: Sendable {
     var guid: String
 }
 
+
+/// ApplePackage.Configuration.countryCode(for:) expects the bare
+/// storefront id ("143441"), while the Rust core exports the full
+/// X-Apple-Store-Front value ("143441-1,34"). Normalize at every
+/// bridge boundary so region matching (US etc.) works.
+enum StoreFrontID {
+    static func normalized(_ raw: String) -> String {
+        let head = raw.split(whereSeparator: { $0 == "-" || $0 == "," }).first.map(String.init) ?? raw
+        return head.trimmingCharacters(in: .whitespaces)
+    }
+}
+
 protocol StoreSessionProvider: Sendable {
     func storeSession(accountID: String?) async throws -> StoreSession
 }
@@ -75,7 +87,7 @@ final class StoreCoreService: StoreSessionProvider, @unchecked Sendable {
             core = created
             return created
         } catch {
-            throw StoreCoreError.message(error.localizedDescription)
+            throw StoreCoreError.message(Self.friendlyMessage(for: error))
         }
     }
 
@@ -95,8 +107,33 @@ final class StoreCoreService: StoreSessionProvider, @unchecked Sendable {
         } catch FfiError.AuthCodeRequired {
             throw StoreCoreError.twoFactorRequired
         } catch {
-            throw StoreCoreError.message(error.localizedDescription)
+            throw StoreCoreError.message(Self.friendlyMessage(for: error))
         }
+    }
+
+
+    /// Maps raw FFI errors to user-facing text; never dump
+    /// FfiError.Internal(...) debug descriptions into the UI.
+    static func friendlyMessage(for error: Error) -> String {
+        if let ffi = error as? FfiError {
+            switch ffi {
+            case let .Internal(message):
+                if message.contains("already being downloaded") {
+                    return String(localized: "This app is already downloading. Check the Downloads tab.")
+                }
+                return String(localized: "Download failed. Please try again.")
+            default:
+                break
+            }
+        }
+        let text = error.localizedDescription
+        if text.contains("already being downloaded") {
+            return String(localized: "This app is already downloading. Check the Downloads tab.")
+        }
+        if text.hasPrefix("Asspp.FfiError") || text.contains("FfiError.") {
+            return String(localized: "Something went wrong. Please try again.")
+        }
+        return text
     }
 
     func accounts() throws -> [FfiAccountInfo] {
@@ -112,7 +149,7 @@ final class StoreCoreService: StoreSessionProvider, @unchecked Sendable {
         do {
             return try requireCore().switchAccount(accountId: id)
         } catch {
-            throw StoreCoreError.message(error.localizedDescription)
+            throw StoreCoreError.message(Self.friendlyMessage(for: error))
         }
     }
 
@@ -151,7 +188,7 @@ final class StoreCoreService: StoreSessionProvider, @unchecked Sendable {
                 guid: session.guid
             )
         } catch {
-            throw StoreCoreError.message(error.localizedDescription)
+            throw StoreCoreError.message(Self.friendlyMessage(for: error))
         }
     }
 
@@ -159,13 +196,16 @@ final class StoreCoreService: StoreSessionProvider, @unchecked Sendable {
         do {
             return try await requireCore().listPurchasedApps()
         } catch {
-            throw StoreCoreError.message(error.localizedDescription)
+            throw StoreCoreError.message(Self.friendlyMessage(for: error))
         }
     }
 
     /// Downloads an IPA through the Rust core (license purchase,
     /// SAP/AMD, SINF injection included) and returns its file URL.
-    func downloadIPA(appID: Int64, bundleID: String, name: String, artworkURL: String?) async throws -> URL {
+    func downloadIPA(
+        appID: Int64, bundleID: String, name: String, artworkURL: String?,
+        progress: @escaping @Sendable (Double) -> Void = { _ in }
+    ) async throws -> URL {
         do {
             let result = try await requireCore().downloadIpa(
                 appId: appID,
@@ -175,12 +215,12 @@ final class StoreCoreService: StoreSessionProvider, @unchecked Sendable {
                 externalVersionId: nil,
                 platform: .iphone,
                 autoPurchase: true,
-                progress: nil,
+                progress: DownloadProgressRelay(progress),
                 cancelToken: nil
             )
             return URL(fileURLWithPath: result.filePath)
         } catch {
-            throw StoreCoreError.message(error.localizedDescription)
+            throw StoreCoreError.message(Self.friendlyMessage(for: error))
         }
     }
 }
@@ -197,6 +237,28 @@ final class StoreCoreService: StoreSessionProvider, @unchecked Sendable {
 
     func storeSession(accountID: String?) async throws -> StoreSession {
         throw StoreCoreError.unavailableOnThisPlatform
+    }
+}
+
+#endif
+
+
+#if os(iOS) && !targetEnvironment(simulator)
+/// Bridges UniFFI download stages to a 0...1 fraction.
+private final class DownloadProgressRelay: FfiDownloadProgressCallback, @unchecked Sendable {
+    private let handler: @Sendable (Double) -> Void
+    init(_ handler: @escaping @Sendable (Double) -> Void) { self.handler = handler }
+    func onProgress(stage: FfiDownloadStage) {
+        switch stage {
+        case let .downloading(receivedBytes, totalBytes, _):
+            if let totalBytes, totalBytes > 0 {
+                handler(Double(receivedBytes) / Double(totalBytes))
+            }
+        case .patching, .decrypting(_, _), .completed:
+            handler(0.99)
+        default:
+            break
+        }
     }
 }
 
@@ -231,7 +293,10 @@ struct StoreCorePurchasedService: PurchasedService {
         #endif
     }
 
-    func download(_ app: PurchasedApp, account: AppStore.UserAccount) async throws -> URL {
+    func download(
+        _ app: PurchasedApp, account: AppStore.UserAccount,
+        progress: @escaping @Sendable (Double) -> Void
+    ) async throws -> URL {
         #if os(iOS) && !targetEnvironment(simulator)
         let core = StoreCoreService.shared
         try core.activateAccount(
@@ -245,7 +310,8 @@ struct StoreCorePurchasedService: PurchasedService {
             appID: appID,
             bundleID: app.bundleID,
             name: app.name,
-            artworkURL: app.artworkURL?.absoluteString
+            artworkURL: app.artworkURL?.absoluteString,
+            progress: progress
         )
         #else
         throw StoreCoreError.unavailableOnThisPlatform
@@ -268,7 +334,21 @@ enum StoreSessionCookies {
 
     private static func collect(_ node: Any, into cookies: inout [ApplePackage.Cookie]) {
         if let dict = node as? [String: Any] {
-            if let name = dict["name"] as? String,
+            // cookie_store crate JSON: {"raw_cookie": "name=value; ...",
+            // "path": [...], "domain": {...}} — no name/value keys.
+            if let raw = dict["raw_cookie"] as? String,
+               let pair = raw.split(separator: ";").first,
+               let eq = pair.firstIndex(of: "=")
+            {
+                let name = pair[..<eq].trimmingCharacters(in: .whitespaces)
+                let value = pair[pair.index(after: eq)...].trimmingCharacters(in: .whitespaces)
+                if !name.isEmpty {
+                    cookies.append(ApplePackage.Cookie(
+                        name: name, value: value, path: "/", domain: nil,
+                        expiresAt: nil, httpOnly: false, secure: true
+                    ))
+                }
+            } else if let name = dict["name"] as? String,
                let value = dict["value"] as? String
             {
                 cookies.append(ApplePackage.Cookie(

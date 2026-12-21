@@ -95,6 +95,16 @@ class AppStore {
             }
         }
         ApplePackage.Configuration.deviceIdentifier = deviceIdentifier
+        // Accounts bridged from the Rust core may carry the full
+        // store-front value ("143441-1,34"); ApplePackage expects the
+        // bare id ("143441") for country/region matching.
+        if accounts.contains(where: { $0.account.store != StoreFrontID.normalized($0.account.store) }) {
+            accounts = accounts.map { user in
+                var user = user
+                user.account.store = StoreFrontID.normalized(user.account.store)
+                return user
+            }
+        }
     }
 
     @discardableResult
@@ -125,11 +135,15 @@ class AppStore {
     }
 
     var possibleRegions: Set<String> {
-        Set(accounts.compactMap { ApplePackage.Configuration.countryCode(for: $0.account.store) })
+        Set(accounts.compactMap {
+            ApplePackage.Configuration.countryCode(for: StoreFrontID.normalized($0.account.store))
+        })
     }
 
     func eligibleAccounts(for region: String) -> [UserAccount] {
-        accounts.filter { ApplePackage.Configuration.countryCode(for: $0.account.store) == region }
+        accounts.filter {
+            ApplePackage.Configuration.countryCode(for: StoreFrontID.normalized($0.account.store)) == region
+        }
     }
 
     nonisolated func withAccount<T>(id: String, _ body: (inout UserAccount) async throws -> T) async throws -> T {

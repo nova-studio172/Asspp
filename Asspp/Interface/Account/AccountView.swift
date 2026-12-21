@@ -72,7 +72,7 @@ struct AccountView: View {
                 .width(min: 72, ideal: 88, max: 100)
 
                 TableColumn("Storefront") { account in
-                    Text(ApplePackage.Configuration.countryCode(for: account.account.store) ?? String(localized: "Unknown"))
+                    Text(ApplePackage.Configuration.countryCode(for: StoreFrontID.normalized(account.account.store)) ?? String(localized: "Unknown"))
                 }
                 .width(min: 56, ideal: 64, max: 80)
 
@@ -144,7 +144,7 @@ struct AccountView: View {
                                                 .redacted(reason: .placeholder, isEnabled: vm.demoMode)
                                             Spacer()
                                         }
-                                        .badge(ApplePackage.Configuration.countryCode(for: account.account.store) ?? account.account.store)
+                                        .badge(ApplePackage.Configuration.countryCode(for: StoreFrontID.normalized(account.account.store)) ?? account.account.store)
                                     }
                                 }
                             } header: {
