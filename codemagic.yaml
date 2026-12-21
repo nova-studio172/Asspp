@@ -8,6 +8,7 @@ workflows:
     scripts:
       - name: Build unsigned app
         script: |
+          cp -n Configuration/Developer.xcconfig.template Configuration/Developer.xcconfig || touch Configuration/Developer.xcconfig
           xcodebuild build \
             -project Asspp.xcodeproj \
             -scheme Asspp \
