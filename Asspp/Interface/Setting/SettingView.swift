@@ -42,6 +42,11 @@ struct SettingView: View {
         Form {
             Section {
                 Toggle("Demo Mode", isOn: $vm.demoMode)
+                NavigationLink {
+                    AnisetteServersView()
+                } label: {
+                    Label("Anisette Servers", systemImage: "server.rack")
+                }
                 Button("Delete All Downloads", role: .destructive) {
                     Downloads.this.removeAll()
                 }

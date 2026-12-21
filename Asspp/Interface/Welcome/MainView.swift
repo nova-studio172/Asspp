@@ -178,7 +178,7 @@ struct MainView: View {
 
         var body: some View {
             TabView {
-                WelcomeView()
+                HomeView()
                     .tabItem { Label("Home", systemImage: "house") }
                 AccountView()
                     .tabItem { Label("Accounts", systemImage: "person") }
@@ -201,7 +201,7 @@ struct MainView: View {
 
         var body: some View {
             TabView {
-                Tab("Home", systemImage: "house") { WelcomeView() }
+                Tab("Home", systemImage: "house") { HomeView() }
                 Tab("Accounts", systemImage: "person") { AccountView() }
                 Tab(role: .search) {
                     SearchView()

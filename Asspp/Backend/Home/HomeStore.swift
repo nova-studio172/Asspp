@@ -1,0 +1,137 @@
+//
+//  HomeStore.swift
+//  Asspp
+//
+//  Home overview state: selected account, Purchased/TestFlight
+//  segment, search, refresh. Account data itself stays in
+//  `AppStore.this`; this store only owns presentation state.
+//
+
+import Foundation
+import Observation
+
+@Observable
+@MainActor
+final class HomeStore {
+    private enum DefaultsKey {
+        static let selectedAccountID = "HomeSelectedAccountID"
+    }
+
+    private let defaults: UserDefaults
+    private let purchasedService: any PurchasedService
+    private let testFlightService: any TestFlightService
+
+    var segment: HomeSegment = .purchased
+    var searchText = ""
+    var purchased: [PurchasedApp] = []
+    var testFlight: [TestFlightApp] = []
+    var isLoading = false
+    var errorMessage: String?
+
+    /// Persisted selection. The value is the account email (the
+    /// existing `UserAccount.id`), so it must be redacted in Demo Mode
+    /// wherever it is displayed.
+    var selectedAccountID: String? {
+        didSet { defaults.set(selectedAccountID, forKey: DefaultsKey.selectedAccountID) }
+    }
+
+    init(
+        defaults: UserDefaults = .standard,
+        purchasedService: any PurchasedService = UnimplementedPurchasedService(),
+        testFlightService: any TestFlightService = UnimplementedTestFlightService()
+    ) {
+        self.defaults = defaults
+        self.purchasedService = purchasedService
+        self.testFlightService = testFlightService
+        selectedAccountID = defaults.string(forKey: DefaultsKey.selectedAccountID)
+    }
+
+    /// Resolves the selected account, falling back to the first
+    /// account when the stored selection was deleted or never set.
+    func selectedAccount(in accounts: [AppStore.UserAccount]) -> AppStore.UserAccount? {
+        if let selectedAccountID,
+           let match = accounts.first(where: { $0.id == selectedAccountID })
+        {
+            return match
+        }
+        return accounts.first
+    }
+
+    func switchAccount(to account: AppStore.UserAccount) {
+        guard selectedAccountID != account.id else { return }
+        selectedAccountID = account.id
+        purchased = []
+        testFlight = []
+        errorMessage = nil
+        Task { await reload(account: account) }
+    }
+
+    var filteredPurchased: [PurchasedApp] {
+        filter(purchased) { [$0.name, $0.developerName, $0.bundleID] }
+    }
+
+    var filteredTestFlight: [TestFlightApp] {
+        filter(testFlight) { [$0.name, $0.developerName, $0.bundleID] }
+    }
+
+    private func filter<Item>(
+        _ items: [Item],
+        fields: (Item) -> [String]
+    ) -> [Item] {
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return items }
+        return items.filter { item in
+            fields(item).contains { $0.localizedCaseInsensitiveContains(query) }
+        }
+    }
+
+    func reload(account: AppStore.UserAccount?) async {
+        guard let account else {
+            purchased = []
+            testFlight = []
+            return
+        }
+        if selectedAccountID == nil {
+            selectedAccountID = account.id
+        }
+
+        isLoading = true
+        errorMessage = nil
+        defer { isLoading = false }
+
+        do {
+            switch segment {
+            case .purchased:
+                purchased = try await purchasedService.fetchPurchased(account: account)
+            case .testFlight:
+                testFlight = try await testFlightService.fetchTestFlightApps(account: account)
+            }
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func downloadPurchased(_ app: PurchasedApp, account: AppStore.UserAccount) async {
+        do {
+            let package = try await purchasedService.resolvePackage(for: app, account: account)
+            try await Downloads.this.startDownload(for: package, accountID: account.id)
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func downloadTestFlight(_ app: TestFlightApp, account: AppStore.UserAccount) async {
+        updateTestFlightState(app.id, .downloading(progress: 0))
+        do {
+            try await testFlightService.download(app, account: account)
+            updateTestFlightState(app.id, .downloaded)
+        } catch {
+            updateTestFlightState(app.id, .failed(message: error.localizedDescription))
+        }
+    }
+
+    private func updateTestFlightState(_ id: TestFlightApp.ID, _ state: TestFlightDownloadState) {
+        guard let index = testFlight.firstIndex(where: { $0.id == id }) else { return }
+        testFlight[index].downloadState = state
+    }
+}
