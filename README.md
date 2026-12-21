@@ -69,9 +69,14 @@ This project is for educational and research purposes only. It is not affiliated
 
 ## 🥰 Acknowledgments
 
-- [ipatool](https://github.com/majd/ipatool)
+- [Asspp](https://github.com/Lakr233/Asspp) by Lakr233 — the original upstream project this fork builds on.
+- [ipatool](https://github.com/majd/ipatool) by majd — reference for the modern App Store authentication and store flow (v2.8.x).
+- [SideStore](https://github.com/SideStore/SideStore) and the [Anisette server list](https://github.com/SideStore/anisette-servers) — reference for the remote `servers.json` format and `adi.pb` provisioning behaviour.
+- [iPadn](https://github.com/mengangs/ipadn) by mengangs — reference for Purchased-library sync and TestFlight module architecture. No iPadn code is included; the implementation here is written independently.
 - [ipatool-ios](https://github.com/dlevi309/ipatool-ios)
 - [localhost.direct](https://get.localhost.direct/)
+
+Thank you to all of the above authors and contributors for their open-source work.
 
 _`ipatool-ios` and `localhost.direct` are no longer used in the project._
 
