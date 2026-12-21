@@ -2,10 +2,38 @@ workflows:
   ios-unsigned:
     name: iOS unsigned IPA
     instance_type: mac_mini_m2
-    max_build_duration: 60
+    max_build_duration: 90
     environment:
       xcode: latest
     scripts:
+      - name: Build ipatool-rs FFI core
+        script: |
+          set -e
+          if ! command -v cargo >/dev/null; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+            export PATH="$HOME/.cargo/bin:$PATH"
+          fi
+          command -v cmake >/dev/null || brew install cmake
+          rm -rf /tmp/ipatool-rs
+          git clone --depth 1 --branch v0.5.1 https://github.com/Kosthi/ipatool-rs /tmp/ipatool-rs
+          cd /tmp/ipatool-rs
+          git apply "$CM_BUILD_DIR/Vendor/ipatool-session-export.patch"
+          ./scripts/build-unicorn-tci-ios.sh
+          export UNICORN_TCI_LIB_DIR=/tmp/ipatool-rs/.cache/unicorn-tci-ios
+          rustup target add aarch64-apple-ios
+          cargo build -p ipatool-ffi --release --locked --target aarch64-apple-ios
+          cargo run -p ipatool-ffi --features bindgen-cli --locked --bin uniffi-bindgen -- \
+            generate \
+            --library target/aarch64-apple-ios/release/libipatool_ffi.a \
+            --language swift \
+            --out-dir /tmp/ipatool-generated
+          rm -f /tmp/ipatool-generated/*.modulemap
+          mkdir -p "$CM_BUILD_DIR/Vendor/IpatoolFFI/lib"
+          cp target/aarch64-apple-ios/release/libipatool_ffi.a "$CM_BUILD_DIR/Vendor/IpatoolFFI/lib/"
+          cp .cache/unicorn-tci-ios/libunicorn.a "$CM_BUILD_DIR/Vendor/IpatoolFFI/lib/"
+          cp /tmp/ipatool-generated/ipatool_ffi.swift "$CM_BUILD_DIR/Asspp/Backend/IpatoolFFI/ipatool_ffi.swift"
+          cp /tmp/ipatool-generated/ipatool_ffiFFI.h "$CM_BUILD_DIR/Asspp/Backend/IpatoolFFI/ipatool_ffiFFI.h"
+          ls -lh "$CM_BUILD_DIR/Vendor/IpatoolFFI/lib"
       - name: Build unsigned app
         script: |
           cp -n Configuration/Developer.xcconfig.template Configuration/Developer.xcconfig || touch Configuration/Developer.xcconfig
@@ -13,6 +41,8 @@ workflows:
             -project Asspp.xcodeproj \
             -scheme Asspp \
             -configuration Release \
+            -sdk iphoneos \
+            -arch arm64 \
             -destination 'generic/platform=iOS' \
             -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO \

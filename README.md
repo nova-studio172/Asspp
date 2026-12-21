@@ -71,6 +71,7 @@ This project is for educational and research purposes only. It is not affiliated
 
 - [Asspp](https://github.com/Lakr233/Asspp) by Lakr233 — the original upstream project this fork builds on.
 - [ipatool](https://github.com/majd/ipatool) by majd — reference for the modern App Store authentication and store flow (v2.8.x).
+- [ipatool-rs](https://github.com/Kosthi/ipatool-rs) by Kosthi — MIT-licensed Rust core integrated via UniFFI for modern store sign-in (SAP + Store ADI device proof), purchased-library sync, and IPA download. Thank you for making this possible on iOS.
 - [SideStore](https://github.com/SideStore/SideStore) and the [Anisette server list](https://github.com/SideStore/anisette-servers) — reference for the remote `servers.json` format and `adi.pb` provisioning behaviour.
 - [iPadn](https://github.com/mengangs/ipadn) by mengangs — reference for Purchased-library sync and TestFlight module architecture. No iPadn code is included; the implementation here is written independently.
 - [ipatool-ios](https://github.com/dlevi309/ipatool-ios)

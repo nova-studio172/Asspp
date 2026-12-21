@@ -36,11 +36,9 @@ protocol AnisetteHeaderProvider: Sendable {
 /// appear; first sync is full, later refreshes are incremental.
 protocol PurchasedService: Sendable {
     func fetchPurchased(account: AppStore.UserAccount) async throws -> [PurchasedApp]
-    /// Resolves a purchased item to a downloadable package, if possible.
-    func resolvePackage(
-        for app: PurchasedApp,
-        account: AppStore.UserAccount
-    ) async throws -> AppStore.AppPackage
+    /// Downloads the IPA (license + SINF handled by the core) and
+    /// returns the local file URL.
+    func download(_ app: PurchasedApp, account: AppStore.UserAccount) async throws -> URL
 }
 
 /// TestFlight is not part of ipatool. This is a separate client
@@ -69,10 +67,7 @@ struct UnimplementedPurchasedService: PurchasedService {
         throw StorePipelineError.notImplemented("Purchased sync")
     }
 
-    func resolvePackage(
-        for app: PurchasedApp,
-        account: AppStore.UserAccount
-    ) async throws -> AppStore.AppPackage {
+    func download(_ app: PurchasedApp, account: AppStore.UserAccount) async throws -> URL {
         throw StorePipelineError.notImplemented("Purchased download")
     }
 }

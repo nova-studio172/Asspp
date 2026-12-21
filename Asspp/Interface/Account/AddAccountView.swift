@@ -20,7 +20,6 @@ struct AddAccountView: View {
     @State private var codeRequired: Bool = false
     @State private var code: String = ""
 
-    @State private var authenticator: ApplePackage.Authenticator?
     @State private var isAuthenticating = false
     @State private var error: Error?
 
@@ -61,7 +60,7 @@ struct AddAccountView: View {
                     .disabled(password.isEmpty)
                 }
             } footer: {
-                Text("Your account is saved in your Keychain and will be synced across devices with the same iCloud account signed in.")
+                Text("Sign-in uses the modern store pipeline. First sign-in downloads Apple signing components (about 35 MB). Your account is saved in your Keychain.")
             }
             if codeRequired {
                 Section {
@@ -84,20 +83,38 @@ struct AddAccountView: View {
                     defer { isAuthenticating = false }
                     logger.info("starting authentication for user")
                     do {
-                        let session: ApplePackage.Authenticator
-                        if let authenticator {
-                            session = authenticator
-                        } else {
-                            session = try await ApplePackage.Authenticator()
-                            authenticator = session
-                        }
-                        _ = try await vm.authenticate(email: email, password: password, code: code, using: session)
+                        #if os(iOS) && !targetEnvironment(simulator)
+                        let core = StoreCoreService.shared
+                        let info = try await core.login(
+                            email: email,
+                            password: password,
+                            authCode: code.isEmpty ? nil : code
+                        )
+                        // Bridge into the existing account registry so the
+                        // rest of the app (Home, Downloads) sees the account.
+                        let session = try await core.storeSession(accountID: info.id)
+                        let appleAccount = ApplePackage.Account(
+                            email: session.email,
+                            password: password,
+                            appleId: session.email,
+                            store: session.storeFront,
+                            firstName: session.name,
+                            lastName: "",
+                            passwordToken: session.passwordToken,
+                            directoryServicesIdentifier: session.directoryServicesID,
+                            cookie: StoreSessionCookies.parse(session.cookiesJSON),
+                            pod: session.pod
+                        )
+                        _ = try vm.save(email: session.email, account: appleAccount)
+                        #else
+                        throw StoreCoreError.unavailableOnThisPlatform
+                        #endif
                         logger.info("authentication successful for user")
                         dismiss()
                     } catch {
                         logger.error("authentication failed: \(error.localizedDescription)")
                         self.error = error
-                        if case ApplePackage.AuthenticationError.verificationCodeRequired = error {
+                        if case StoreCoreError.twoFactorRequired = error {
                             codeRequired = true
                         }
                         throw error
@@ -131,7 +148,6 @@ struct AddAccountView: View {
     }
 
     private func resetAuthentication() {
-        authenticator = nil
         codeRequired = false
         code = ""
         error = nil

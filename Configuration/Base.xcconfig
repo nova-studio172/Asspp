@@ -77,3 +77,13 @@ ENABLE_PREVIEWS = YES
 SWIFT_EMIT_LOC_STRINGS = YES
 LD_RUNPATH_SEARCH_PATHS = $(inherited) @executable_path/Frameworks
 LD_RUNPATH_SEARCH_PATHS[sdk=macosx*] = $(inherited) @executable_path/../Frameworks
+
+// MARK: - ipatool-rs FFI (iOS device only; libs populated by Codemagic)
+// Bindings: Asspp/Backend/IpatoolFFI (UniFFI-generated, MIT, Kosthi/ipatool-rs).
+// Static libs are built in CI into Vendor/IpatoolFFI/lib and are not in git.
+SWIFT_OBJC_BRIDGING_HEADER[sdk=iphoneos*] = $(SRCROOT)/Asspp/Backend/IpatoolFFI/ipatool_ffiFFI.h
+HEADER_SEARCH_PATHS[sdk=iphoneos*] = $(inherited) $(SRCROOT)/Asspp/Backend/IpatoolFFI
+LIBRARY_SEARCH_PATHS[sdk=iphoneos*] = $(inherited) $(SRCROOT)/Vendor/IpatoolFFI/lib
+OTHER_LDFLAGS[sdk=iphoneos*] = $(inherited) $(SRCROOT)/Vendor/IpatoolFFI/lib/libipatool_ffi.a $(SRCROOT)/Vendor/IpatoolFFI/lib/libunicorn.a -lm -lpthread -lresolv -framework Security -framework CoreFoundation -framework SystemConfiguration
+EXCLUDED_SOURCE_FILE_NAMES[sdk=macosx*] = $(inherited) ipatool_ffi.swift
+EXCLUDED_SOURCE_FILE_NAMES[sdk=iphonesimulator*] = $(inherited) ipatool_ffi.swift

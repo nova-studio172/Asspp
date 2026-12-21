@@ -1,0 +1,73 @@
+--- a/crates/ipatool-ffi/src/types.rs
++++ b/crates/ipatool-ffi/src/types.rs
+@@ -623,3 +623,21 @@
+         }
+     }
+ }
++
++/// Full store session export for the host app (Asspp patch, not upstream).
++/// Contains secrets (password token, cookies, AMD proof): host must keep
++/// in memory / Keychain only and never log.
++#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
++pub struct FfiStoreSession {
++    pub email: String,
++    pub name: String,
++    pub directory_services_id: String,
++    pub store_front: String,
++    pub pod: Option<String>,
++    pub password_token: String,
++    /// cookie_store JSON dump of the account cookie jar.
++    pub cookies_json: String,
++    pub amd: Option<String>,
++    pub amd_m: Option<String>,
++    pub guid: String,
++}
+--- a/crates/ipatool-ffi/src/lib.rs
++++ b/crates/ipatool-ffi/src/lib.rs
+@@ -37,7 +37,8 @@
+ pub use types::{
+     FfiAccountInfo, FfiApp, FfiCancelToken, FfiDownloadProgressCallback, FfiDownloadStage,
+     FfiDownloadedIpa, FfiOtaEvent, FfiOtaEventCallback, FfiOtaServerHandle, FfiOtaSessionInfo,
+-    FfiPackageFormat, FfiPlatform, FfiPurchasedApp, FfiStorefront, FfiVersionEntry, FfiVersionList,
++    FfiPackageFormat, FfiPlatform, FfiPurchasedApp, FfiStoreSession, FfiStorefront, FfiVersionEntry,
++    FfiVersionList,
+     FfiVersionMetadata,
+ };
+ 
+@@ -402,6 +403,36 @@
+     }
+ 
+     /// Returns the persisted 12-hex-character device GUID bound to SAP/ADI requests.
++    /// Exports the full store session (Asspp patch, not upstream) so the
++    /// host app can drive TestFlight and legacy account bridging.
++    pub async fn export_store_session(
++        &self,
++        account_id: Option<String>,
++    ) -> Result<FfiStoreSession, FfiError> {
++        let (session, account) = self.require_session_for(account_id.as_deref())?;
++        let _ = session.client.save_cookies(&session.cookie_path);
++        let cookies_json = std::fs::read_to_string(&session.cookie_path).unwrap_or_default();
++        let (amd, amd_m) = match session.client.amd_provider().await {
++            Ok(provider) => match provider.headers() {
++                Ok(Some(headers)) => (Some(headers.amd), Some(headers.amd_m)),
++                _ => (None, None),
++            },
++            Err(_) => (None, None),
++        };
++        Ok(FfiStoreSession {
++            email: account.email.clone(),
++            name: account.name.clone(),
++            directory_services_id: account.directory_services_id.clone(),
++            store_front: account.store_front.clone(),
++            pod: account.pod.clone(),
++            password_token: account.password_token.clone(),
++            cookies_json,
++            amd,
++            amd_m,
++            guid: session.client.guid().to_string(),
++        })
++    }
++
+     pub fn device_guid(&self) -> String {
+         self.machine.guid.clone()
+     }

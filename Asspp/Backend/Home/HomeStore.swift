@@ -37,8 +37,8 @@ final class HomeStore {
 
     init(
         defaults: UserDefaults = .standard,
-        purchasedService: any PurchasedService = UnimplementedPurchasedService(),
-        testFlightService: any TestFlightService = UnimplementedTestFlightService()
+        purchasedService: any PurchasedService = StoreCorePurchasedService(),
+        testFlightService: any TestFlightService = TestFlightClientService()
     ) {
         self.defaults = defaults
         self.purchasedService = purchasedService
@@ -113,8 +113,8 @@ final class HomeStore {
 
     func downloadPurchased(_ app: PurchasedApp, account: AppStore.UserAccount) async {
         do {
-            let package = try await purchasedService.resolvePackage(for: app, account: account)
-            try await Downloads.this.startDownload(for: package, accountID: account.id)
+            let fileURL = try await purchasedService.download(app, account: account)
+            logger.info("purchased download finished: \(fileURL.lastPathComponent)")
         } catch {
             errorMessage = error.localizedDescription
         }
