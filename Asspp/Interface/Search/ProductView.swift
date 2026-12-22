@@ -141,24 +141,19 @@ struct ProductView: View {
         Section {
             CopyableRow(label: "Bundle ID", value: archive.package.software.bundleID, monospaced: true)
             if !archive.package.software.sellerName.isEmpty {
-                Text("Developer")
-                    .badge(archive.package.software.sellerName)
+                DetailRow(label: "Developer", value: archive.package.software.sellerName)
             }
             if !archive.package.software.primaryGenreName.isEmpty {
-                Text("Category")
-                    .badge(archive.package.software.primaryGenreName)
+                DetailRow(label: "Category", value: archive.package.software.primaryGenreName)
             }
             if let formattedSize {
-                Text("Size")
-                    .badge(formattedSize)
+                DetailRow(label: "Size", value: formattedSize)
             }
             if !archive.package.software.minimumOsVersion.isEmpty {
-                Text("Compatibility")
-                    .badge("iOS \(archive.package.software.minimumOsVersion)+")
+                DetailRow(label: "Compatibility", value: "iOS \(archive.package.software.minimumOsVersion)+")
             }
             if archive.package.software.userRatingCount > 0 {
-                Text("Rating")
-                    .badge("\(String(format: "%.1f", archive.package.software.averageUserRating)) (\(archive.package.software.userRatingCount))")
+                DetailRow(label: "Rating", value: "\(String(format: "%.1f", archive.package.software.averageUserRating)) (\(archive.package.software.userRatingCount))")
             }
         } header: {
             Text("Details")

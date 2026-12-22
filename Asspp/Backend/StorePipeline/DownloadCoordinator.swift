@@ -21,7 +21,56 @@ final class DownloadCoordinator {
     static let shared = DownloadCoordinator()
 
     /// In-flight progress by bundle ID, for row-level indicators.
+    /// THE shared download state: every surface (Home purchased
+    /// rows, search detail, purchased detail, Downloads tab) reads
+    /// this, keyed by bundle ID, so a download started anywhere
+    /// shows as downloading everywhere for the same app.
     private(set) var progressByBundleID: [String: Double] = [:]
+
+    #if os(iOS) && !targetEnvironment(simulator)
+    private var cancelTokens: [UUID: FfiCancelToken] = [:]
+    #endif
+    private var downloadTasks: [UUID: Task<Void, Never>] = [:]
+    private var manifestBundleIDs: [UUID: String] = [:]
+
+    /// Cancels an in-flight download (Downloads-tab delete/suspend):
+    /// aborts the FFI transfer and clears shared progress so no
+    /// row anywhere keeps showing a running progress bar.
+    func cancelDownload(manifest: PackageManifest) {
+        #if os(iOS) && !targetEnvironment(simulator)
+        cancelTokens[manifest.id]?.cancel()
+        cancelTokens[manifest.id] = nil
+        #endif
+        downloadTasks[manifest.id]?.cancel()
+        downloadTasks[manifest.id] = nil
+        if let bundleID = manifestBundleIDs[manifest.id] {
+            progressByBundleID[bundleID] = nil
+            manifestBundleIDs[manifest.id] = nil
+        }
+        progressByBundleID[manifest.package.software.bundleID] = nil
+    }
+
+    private func register(manifest: PackageManifest, bundleID: String) {
+        manifestBundleIDs[manifest.id] = bundleID
+        progressByBundleID[bundleID] = 0
+    }
+
+    private func unregister(manifest: PackageManifest) {
+        downloadTasks[manifest.id] = nil
+        #if os(iOS) && !targetEnvironment(simulator)
+        cancelTokens[manifest.id] = nil
+        #endif
+        if let bundleID = manifestBundleIDs[manifest.id] {
+            // Only clear if no other manifest for same app runs.
+            let stillRunning = Downloads.this.manifests.contains {
+                $0.id != manifest.id
+                    && $0.package.software.bundleID == bundleID
+                    && $0.state.status == .downloading
+            }
+            if !stillRunning { progressByBundleID[bundleID] = nil }
+            manifestBundleIDs[manifest.id] = nil
+        }
+    }
 
     private init() {}
 
@@ -59,20 +108,20 @@ final class DownloadCoordinator {
 
         #if os(iOS) && !targetEnvironment(simulator)
         let manifest = Downloads.this.beginExternalDownload(account: account, package: package)
-        progressByBundleID[bundleID] = 0
-        Task { @MainActor in
+        register(manifest: manifest, bundleID: bundleID)
+        let cancelToken = FfiCancelToken()
+        cancelTokens[manifest.id] = cancelToken
+        downloadTasks[manifest.id] = Task { @MainActor in
             do {
                 let core = StoreCoreService.shared
-                try core.activateAccount(
-                    email: account.account.email,
-                    directoryServicesID: account.account.directoryServicesIdentifier
-                )
+                try await core.restoreSession(for: account)
                 let fileURL = try await core.downloadIPA(
                     appID: package.software.id,
                     bundleID: bundleID,
                     name: package.software.name,
                     artworkURL: package.software.artworkUrl.isEmpty ? nil : package.software.artworkUrl,
-                    externalVersionID: package.externalVersionID
+                    externalVersionID: package.externalVersionID,
+                    cancelToken: cancelToken
                 ) { fraction in
                     Task { @MainActor in
                         self.progressByBundleID[bundleID] = fraction
@@ -81,11 +130,13 @@ final class DownloadCoordinator {
                 }
                 try Downloads.this.finishExternalDownload(manifest, ipaAt: fileURL)
             } catch {
-                Downloads.this.failExternalDownload(
-                    manifest, message: StoreCoreService.friendlyMessage(for: error)
-                )
+                if !Task.isCancelled {
+                    Downloads.this.failExternalDownload(
+                        manifest, message: StoreCoreService.friendlyMessage(for: error)
+                    )
+                }
             }
-            progressByBundleID[bundleID] = nil
+            unregister(manifest: manifest)
         }
         return manifest
         #else
@@ -115,10 +166,7 @@ final class DownloadCoordinator {
     func acquireLicense(package: AppStore.AppPackage, account: AppStore.UserAccount) async throws {
         #if os(iOS) && !targetEnvironment(simulator)
         let core = StoreCoreService.shared
-        try core.activateAccount(
-            email: account.account.email,
-            directoryServicesID: account.account.directoryServicesIdentifier
-        )
+        try await core.restoreSession(for: account)
         try await core.purchaseLicense(appID: package.software.id)
         #else
         throw StoreCoreError.unavailableOnThisPlatform
@@ -134,7 +182,7 @@ final class DownloadCoordinator {
     func requestTestFlightDownload(
         app: TestFlightApp,
         account: AppStore.UserAccount,
-        service: any TestFlightService = TestFlightClientService(),
+        service: any TestFlightService = TestFlightKitService(),
         onState: @escaping @MainActor (TestFlightDownloadState) -> Void = { _ in }
     ) -> PackageManifest {
         let package = AppStore.AppPackage(software: ApplePackage.Software(
@@ -160,9 +208,9 @@ final class DownloadCoordinator {
             return existing
         }
         let manifest = Downloads.this.beginExternalDownload(account: account, package: package)
-        progressByBundleID[app.bundleID] = 0
+        register(manifest: manifest, bundleID: app.bundleID)
         onState(.downloading(progress: 0))
-        Task { @MainActor in
+        downloadTasks[manifest.id] = Task { @MainActor in
             do {
                 let fileURL = try await service.download(app, account: account) { fraction in
                     Task { @MainActor in
@@ -178,7 +226,7 @@ final class DownloadCoordinator {
                 Downloads.this.failExternalDownload(manifest, message: message)
                 onState(.failed(message: message))
             }
-            progressByBundleID[app.bundleID] = nil
+            unregister(manifest: manifest)
         }
         return manifest
     }

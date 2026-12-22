@@ -194,6 +194,120 @@ final class StoreCoreService: StoreSessionProvider, @unchecked Sendable {
         _ = try core.switchAccount(accountId: match.id)
     }
 
+    /// Restores the core session for a Keychain-bridged account.
+    /// The bridged account (email + password + token) lives in the
+    /// Keychain and survives uninstall/reinstall; the Rust core's
+    /// own store lives in the app container and does not. So after
+    /// a reinstall the account is present but the core knows
+    /// nobody: silently re-login with the Keychain credential
+    /// (token rotation) instead of asking the user again. Only a
+    /// 2FA challenge or a rejected password surfaces to the UI.
+    func restoreSession(for account: AppStore.UserAccount) async throws {
+        let core = try requireCore()
+        if core.listAccounts().contains(where: {
+            $0.email == account.account.email
+                || $0.directoryServicesId == account.account.directoryServicesIdentifier
+        }) {
+            try activateAccount(
+                email: account.account.email,
+                directoryServicesID: account.account.directoryServicesIdentifier
+            )
+            return
+        }
+        try await relogin(for: account)
+    }
+
+    /// Token rotation: silent re-login with the Keychain credential,
+    /// then re-bridge fresh token/cookies back into the Keychain
+    /// account so nothing keeps stale session material.
+    func relogin(for account: AppStore.UserAccount) async throws {
+        guard !account.account.password.isEmpty else {
+            throw StoreCoreError.notSignedIn
+        }
+        let info = try await login(
+            email: account.account.email,
+            password: account.account.password,
+            authCode: nil
+        )
+        if let session = try? await storeSession(accountID: info.id) {
+            let bridged = ApplePackage.Account(
+                email: session.email,
+                password: account.account.password,
+                appleId: session.email,
+                store: StoreFrontID.normalized(session.storeFront),
+                firstName: session.name,
+                lastName: account.account.lastName,
+                passwordToken: session.passwordToken,
+                directoryServicesIdentifier: session.directoryServicesID,
+                cookie: StoreSessionCookies.parse(session.cookiesJSON),
+                pod: session.pod
+            )
+            await MainActor.run {
+                _ = try? AppStore.this.save(email: session.email, account: bridged)
+            }
+        }
+    }
+
+    /// Runs `body`; on an expired core session (NotAuthenticated)
+    /// rotates the token once via silent re-login and retries.
+    /// Only when rotation itself fails does the user see an error
+    /// (and then re-login is genuinely required).
+    func withSessionRetry<T>(
+        account: AppStore.UserAccount,
+        _ body: () async throws -> T
+    ) async throws -> T {
+        try await restoreSession(for: account)
+        do {
+            return try await body()
+        } catch let error as StoreCoreError {
+            if case .message(let text) = error,
+               text == StoreCoreError.notSignedIn.localizedDescription
+            {
+                try await relogin(for: account)
+                return try await body()
+            }
+            throw error
+        }
+    }
+
+    func removeCoreAccount(email: String, directoryServicesID: String) {
+        guard let core = try? requireCore(),
+              let match = core.listAccounts().first(where: {
+                  $0.email == email || $0.directoryServicesId == directoryServicesID
+              })
+        else { return }
+        _ = try? core.removeAccount(accountId: match.id)
+    }
+
+    /// Historical versions via the modern core (FFI list_versions).
+    /// Replaces the legacy ApplePackage path that demanded a fresh
+    /// iTunes Store sign-in even when already logged in.
+    func listVersions(appID: Int64, account: AppStore.UserAccount) async throws -> [FfiVersionEntry] {
+        try await withSessionRetry(account: account) {
+            do {
+                let list = try await requireCore().listVersions(
+                    appId: appID, platform: .iphone, autoPurchase: false
+                )
+                return list.versions
+            } catch {
+                throw StoreCoreError.message(Self.friendlyMessage(for: error))
+            }
+        }
+    }
+
+    func versionMetadata(
+        appID: Int64, externalVersionID: String, account: AppStore.UserAccount
+    ) async throws -> FfiVersionMetadata {
+        try await restoreSession(for: account)
+        do {
+            return try await requireCore().getVersionMetadata(
+                appId: appID, externalVersionId: externalVersionID, platform: .iphone
+            )
+        } catch {
+            throw StoreCoreError.message(Self.friendlyMessage(for: error))
+        }
+    }
+
     func storeSession(accountID: String?) async throws -> StoreSession {
         let core = try requireCore()
         do {
@@ -240,6 +354,7 @@ final class StoreCoreService: StoreSessionProvider, @unchecked Sendable {
     func downloadIPA(
         appID: Int64, bundleID: String, name: String, artworkURL: String?,
         externalVersionID: String? = nil,
+        cancelToken: FfiCancelToken? = nil,
         progress: @escaping @Sendable (Double) -> Void = { _ in }
     ) async throws -> URL {
         do {
@@ -252,7 +367,7 @@ final class StoreCoreService: StoreSessionProvider, @unchecked Sendable {
                 platform: .iphone,
                 autoPurchase: true,
                 progress: DownloadProgressRelay(progress),
-                cancelToken: nil
+                cancelToken: cancelToken
             )
             return URL(fileURLWithPath: result.filePath)
         } catch {
@@ -310,11 +425,9 @@ struct StoreCorePurchasedService: PurchasedService {
     func fetchPurchased(account: AppStore.UserAccount) async throws -> [PurchasedApp] {
         #if os(iOS) && !targetEnvironment(simulator)
         let core = StoreCoreService.shared
-        try core.activateAccount(
-            email: account.account.email,
-            directoryServicesID: account.account.directoryServicesIdentifier
-        )
-        let apps = try await core.purchasedApps()
+        let apps = try await core.withSessionRetry(account: account) {
+            try await core.purchasedApps()
+        }
         let mapped = apps.map { app in
             PurchasedApp(
                 accountID: account.id,

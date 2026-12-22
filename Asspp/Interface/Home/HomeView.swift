@@ -206,7 +206,7 @@ struct HomeView: View {
                             .font(.caption2.weight(.semibold))
                             .foregroundStyle(.orange)
                     }
-                    if let fraction = store.purchasedDownloadProgress[app.id] {
+                    if let fraction = DownloadCoordinator.shared.progress(bundleID: app.bundleID) {
                         ProgressView(value: fraction)
                             .frame(width: 64)
                         Text("\(Int(fraction * 100))%")

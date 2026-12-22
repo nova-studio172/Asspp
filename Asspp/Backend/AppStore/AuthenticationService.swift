@@ -40,6 +40,12 @@ extension AppStore {
             logger.error("account not found for rotation, id: \(id)")
             throw AuthenticationError.accountNotFound
         }
+        #if os(iOS) && !targetEnvironment(simulator)
+        // Rotate through the modern core (silent re-login with the
+        // Keychain credential + re-bridge), not the dead legacy auth.
+        try await StoreCoreService.shared.relogin(for: account)
+        return accounts.first(where: { $0.id == id })
+        #else
         do {
             let newAppleAccount = try await ApplePackage.Authenticator.authenticate(
                 email: account.account.email,
@@ -54,5 +60,6 @@ extension AppStore {
             logger.error("account rotation failed for user id: \(id): \(error.localizedDescription)")
             throw error
         }
+        #endif
     }
 }

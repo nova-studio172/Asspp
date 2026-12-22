@@ -47,10 +47,7 @@ struct TestFlightClientService: TestFlightService {
 
     private func authenticate(account: AppStore.UserAccount) async throws -> TFSession {
         #if os(iOS) && !targetEnvironment(simulator)
-        try StoreCoreService.shared.activateAccount(
-            email: account.account.email,
-            directoryServicesID: account.account.directoryServicesIdentifier
-        )
+        try await StoreCoreService.shared.restoreSession(for: account)
         #endif
         let store = try await sessionProvider.storeSession(accountID: nil)
 

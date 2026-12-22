@@ -131,6 +131,14 @@ class AppStore {
 
     func delete(id: UserAccount.ID) {
         logger.info("deleting account id: \(id)")
+        if let account = accounts.first(where: { $0.id == id }) {
+            #if os(iOS) && !targetEnvironment(simulator)
+            StoreCoreService.shared.removeCoreAccount(
+                email: account.account.email,
+                directoryServicesID: account.account.directoryServicesIdentifier
+            )
+            #endif
+        }
         accounts = accounts.filter { $0.id != id }
     }
 

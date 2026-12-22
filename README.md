@@ -73,7 +73,7 @@ This project is for educational and research purposes only. It is not affiliated
 - [ipatool](https://github.com/majd/ipatool) by majd — reference for the modern App Store authentication and store flow (v2.8.x).
 - [ipatool-rs](https://github.com/Kosthi/ipatool-rs) by Kosthi — MIT-licensed Rust core integrated via UniFFI for modern store sign-in (SAP + Store ADI device proof), purchased-library sync, and IPA download. Thank you for making this possible on iOS.
 - [SideStore](https://github.com/SideStore/SideStore) and the [Anisette server list](https://github.com/SideStore/anisette-servers) — reference for the remote `servers.json` format and `adi.pb` provisioning behaviour.
-- [iPadn](https://github.com/mengangs/ipadn) by mengangs — reference for Purchased-library sync and TestFlight module architecture. No iPadn code is included; the implementation here is written independently.
+- [iPadn](https://github.com/mengangs/ipadn) by mengangs — the TestFlightKit module under `Asspp/Backend/TestFlightKit/` is ported from iPadn's TestFlightKit (GPL-2.0) with adaptations for Asspp's store-session bridge; iPadn is also the reference for Purchased-library sync. Thank you for the working TestFlight implementation.
 - [ipatool-ios](https://github.com/dlevi309/ipatool-ios)
 - [localhost.direct](https://get.localhost.direct/)
 
@@ -83,7 +83,7 @@ _`ipatool-ios` and `localhost.direct` are no longer used in the project._
 
 ## 📄 License
 
-MIT License. See [LICENSE](./LICENSE) for details.
+GNU General Public License v2.0. This combined work includes TestFlightKit code ported from [iPadn](https://github.com/mengangs/ipadn) (GPL-2.0), so the combined work is distributed under GPL-2.0. See [LICENSE](./LICENSE) for the full text and [NOTICE.md](./NOTICE.md) for the original Asspp MIT notice and other third-party notices.
 
 ## Sponsor
 

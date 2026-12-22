@@ -128,6 +128,7 @@ class Downloads {
 
     func suspend(request: PackageManifest) {
         logger.info("suspending download request id: \(request.id)")
+        DownloadCoordinator.shared.cancelDownload(manifest: request)
         DiggerManager.shared.stopTask(for: request.url)
         request.state.resetIfNotCompleted()
         refreshRunningTaskCount()
@@ -250,6 +251,9 @@ class Downloads {
 
     func delete(request: PackageManifest) {
         logger.info("deleting download request id: \(request.id)")
+        // Cancel the underlying transfer + clear shared progress
+        // first, so Home/detail rows stop showing it as running.
+        DownloadCoordinator.shared.cancelDownload(manifest: request)
         DiggerManager.shared.cancelTask(for: request.url)
         registeredCallbacks.remove(request.id)
         request.delete()
@@ -267,6 +271,7 @@ class Downloads {
     }
 
     func removeAll() {
+        manifests.forEach { DownloadCoordinator.shared.cancelDownload(manifest: $0) }
         manifests.forEach { $0.delete() }
         manifests.removeAll()
         registeredCallbacks.removeAll()

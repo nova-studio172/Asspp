@@ -28,9 +28,6 @@ final class HomeStore {
     var testFlight: [TestFlightApp] = []
     var isLoading = false
     var errorMessage: String?
-    /// Purchased rows currently downloading (row id -> fraction),
-    /// mirrored from DownloadCoordinator for row indicators.
-    var purchasedDownloadProgress: [PurchasedApp.ID: Double] = [:]
 
     /// Persisted selection. The value is the account email (the
     /// existing `UserAccount.id`), so it must be redacted in Demo Mode
@@ -42,7 +39,7 @@ final class HomeStore {
     init(
         defaults: UserDefaults = .standard,
         purchasedService: any PurchasedService = StoreCorePurchasedService(),
-        testFlightService: any TestFlightService = TestFlightClientService()
+        testFlightService: any TestFlightService = TestFlightKitService()
     ) {
         self.defaults = defaults
         self.purchasedService = purchasedService
@@ -119,13 +116,14 @@ final class HomeStore {
     /// projection into the Downloads tab, duplicate guard and
     /// friendly errors for every caller.
     func downloadPurchased(_ app: PurchasedApp, account: AppStore.UserAccount) async {
-        guard purchasedDownloadProgress[app.id] == nil else { return }
+        // Shared coordinator state is the single source of truth;
+        // a download started from Search/detail already shows here.
+        guard !DownloadCoordinator.shared.isDownloading(bundleID: app.bundleID) else { return }
         errorMessage = nil
         do {
-            let manifest = try await DownloadCoordinator.shared.requestDownload(
+            _ = try await DownloadCoordinator.shared.requestDownload(
                 package: app.appPackage, account: account
             )
-            observeProgress(manifest: manifest, rowID: app.id)
         } catch {
             errorMessage = StoreCoreService.friendlyMessage(for: error)
         }
@@ -140,24 +138,6 @@ final class HomeStore {
             self?.updateTestFlightState(app.id, state)
             if case let .failed(message) = state {
                 self?.errorMessage = message
-            }
-        }
-    }
-
-    /// Mirrors coordinator/manifest progress into the purchased row
-    /// until the download reaches a terminal state.
-    private func observeProgress(manifest: PackageManifest, rowID: PurchasedApp.ID) {
-        purchasedDownloadProgress[rowID] = manifest.state.percent
-        Task { @MainActor in
-            while manifest.state.status == .downloading || manifest.state.status == .pending {
-                purchasedDownloadProgress[rowID] =
-                    DownloadCoordinator.shared.progress(bundleID: manifest.package.software.bundleID)
-                    ?? manifest.state.percent
-                try? await Task.sleep(for: .milliseconds(300))
-            }
-            purchasedDownloadProgress[rowID] = nil
-            if manifest.state.status == .failed, let message = manifest.state.error {
-                errorMessage = message
             }
         }
     }

@@ -47,23 +47,18 @@ struct PackageView: View {
 
             Section {
                 CopyableRow(label: "Bundle ID", value: archive.software.bundleID, monospaced: true)
-                Text("Version")
-                    .badge(archive.software.version)
+                DetailRow(label: "Version", value: archive.software.version)
                 if !archive.software.sellerName.isEmpty {
-                    Text("Developer")
-                        .badge(archive.software.sellerName)
+                    DetailRow(label: "Developer", value: archive.software.sellerName)
                 }
                 if !archive.software.primaryGenreName.isEmpty {
-                    Text("Category")
-                        .badge(archive.software.primaryGenreName)
+                    DetailRow(label: "Category", value: archive.software.primaryGenreName)
                 }
                 if !archive.software.minimumOsVersion.isEmpty {
-                    Text("Compatibility")
-                        .badge("iOS \(archive.software.minimumOsVersion)+")
+                    DetailRow(label: "Compatibility", value: "iOS \(archive.software.minimumOsVersion)+")
                 }
                 if archive.software.userRatingCount > 0 {
-                    Text("Rating")
-                        .badge("\(String(format: "%.1f", archive.software.averageUserRating)) (\(archive.software.userRatingCount))")
+                    DetailRow(label: "Rating", value: "\(String(format: "%.1f", archive.software.averageUserRating)) (\(archive.software.userRatingCount))")
                 }
             } header: {
                 Text("Details")

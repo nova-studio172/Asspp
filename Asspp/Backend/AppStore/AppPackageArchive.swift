@@ -97,15 +97,36 @@ class AppPackageArchive {
 
         Task {
             do {
+                #if os(iOS) && !targetEnvironment(simulator)
+                // Modern core: no legacy iTunes sign-in alert when
+                // already logged in; session restores from Keychain.
+                guard let account = AppStore.this.accounts.first(where: { $0.id == accountIdentifier }) else {
+                    throw StoreCoreError.notSignedIn
+                }
+                let entries = try await StoreCoreService.shared.listVersions(
+                    appID: requestedPackage.software.id, account: account
+                )
+                self.versionIdentifiers = entries.map(\.externalVersionId)
+                for entry in entries {
+                    if let display = entry.displayVersion, !display.isEmpty,
+                       self.versionItems[entry.externalVersionId] == nil
+                    {
+                        self.versionItems[entry.externalVersionId] = VersionMetadata(
+                            displayVersion: display, releaseDate: .distantPast
+                        )
+                    }
+                }
+                #else
                 let versions = try await AppStore.this.withAccount(id: accountIdentifier) { userAccount in
                     try await StoreDownloadService.versions(account: &userAccount.account, package: requestedPackage)
                 }
                 self.versionIdentifiers = versions.reversed()
+                #endif
             } catch {
                 if case .licenseRequired = error as? ApplePackageError {
                     self.shouldDismiss = true
                 }
-                self.error = error.localizedDescription
+                self.error = StoreCoreService.friendlyMessage(for: error)
             }
             self.loading = false
             await completion?()
@@ -124,9 +145,7 @@ class AppPackageArchive {
                     let version = self.versionIdentifiers[nextIdx]
                     let requestedPackage = self.package
 
-                    let metadata = try await AppStore.this.withAccount(id: accountIdentifier) { userAccount in
-                        try await StoreDownloadService.versionMetadata(account: &userAccount.account, package: requestedPackage, versionID: version)
-                    }
+                    let metadata = try await self.fetchVersionMetadata(versionID: version, package: requestedPackage)
                     self.versionItems[version] = metadata
                 }
             } catch {
@@ -134,6 +153,27 @@ class AppPackageArchive {
             }
             self.loading = false
         }
+    }
+
+    private func fetchVersionMetadata(versionID: String, package: AppStore.AppPackage) async throws -> VersionMetadata {
+        #if os(iOS) && !targetEnvironment(simulator)
+        guard let accountIdentifier,
+              let account = AppStore.this.accounts.first(where: { $0.id == accountIdentifier })
+        else { throw StoreCoreError.notSignedIn }
+        let meta = try await StoreCoreService.shared.versionMetadata(
+            appID: package.software.id, externalVersionID: versionID, account: account
+        )
+        let date = meta.releaseDate.flatMap { ISO8601DateFormatter().date(from: $0) } ?? .distantPast
+        return VersionMetadata(
+            displayVersion: meta.bundleShortVersion ?? meta.bundleVersion ?? versionID,
+            releaseDate: date
+        )
+        #else
+        guard let accountIdentifier else { throw StoreCoreError.notSignedIn }
+        return try await AppStore.this.withAccount(id: accountIdentifier) { userAccount in
+            try await StoreDownloadService.versionMetadata(account: &userAccount.account, package: package, versionID: versionID)
+        }
+        #endif
     }
 
     func populateVersionItem(for versionID: String) {
@@ -144,9 +184,7 @@ class AppPackageArchive {
         Task {
             do {
                 let requestedPackage = self.package
-                let metadata = try await AppStore.this.withAccount(id: accountIdentifier) { userAccount in
-                    try await StoreDownloadService.versionMetadata(account: &userAccount.account, package: requestedPackage, versionID: versionID)
-                }
+                let metadata = try await fetchVersionMetadata(versionID: versionID, package: requestedPackage)
                 self.versionItems[versionID] = metadata
             } catch {
                 self.error = error.localizedDescription
