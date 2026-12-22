@@ -43,6 +43,25 @@ struct TestFlightKitService: TestFlightService {
         #if os(iOS) && !targetEnvironment(simulator)
         try await StoreCoreService.shared.restoreSession(for: account)
         #endif
+        do {
+            return try await authenticateOnce(account: account)
+        } catch let error as TFError {
+            // Incomplete session material right after sign-in is
+            // usually a stale snapshot or a jar exported before the
+            // fresh login settled. Invalidate the snapshot, rotate
+            // once (2FA sheet if Apple asks), re-export, retry —
+            // instead of telling a just-signed-in user to sign in.
+            guard case .invariant = error else { throw error }
+            Self.log("session incomplete, invalidating snapshot and rotating once")
+            AccountScope.remove(dsid: account.account.directoryServicesIdentifier)
+            #if os(iOS) && !targetEnvironment(simulator)
+            try await StoreCoreService.shared.relogin(for: account)
+            #endif
+            return try await authenticateOnce(account: account)
+        }
+    }
+
+    private func authenticateOnce(account: AppStore.UserAccount) async throws -> Authenticated {
         let store = try await StoreCoreService.shared.storeSession(accountID: nil)
         let dsid = store.directoryServicesID.isEmpty
             ? account.account.directoryServicesIdentifier
@@ -54,9 +73,17 @@ struct TestFlightKitService: TestFlightService {
             throw TFError.malformed("当前商店会话与所选账号不一致，请重新登录该账号")
         }
 
-        // Bridged Keychain cookies first, the Rust core's live jar
-        // wins on conflict: it is the session that just authenticated.
+        // Freshest first: the Rust core's live jar is the session
+        // that just authenticated and wins on conflict. Bridged
+        // Keychain cookies and the persisted TF snapshot only fill
+        // names the fresh jar lacks (e.g. Mac-exchange cookies);
+        // a stale snapshot must never shadow a fresh login.
         var cookies: [String: String] = [:]
+        if let snapshot = AccountScope.cookies(for: dsid) {
+            for (name, value) in snapshot where !value.isEmpty {
+                cookies[name] = value
+            }
+        }
         for cookie in account.account.cookie where !cookie.value.isEmpty {
             cookies[cookie.name] = cookie.value
         }
@@ -67,19 +94,13 @@ struct TestFlightKitService: TestFlightService {
             + "[\(cookies.keys.sorted().joined(separator: ","))] "
             + "amdM \(store.amdM?.count ?? 0) chars front \(store.storeFront)")
 
-        let context: TFContext
-        if let amdm = store.amdM, !amdm.isEmpty,
-           AccountScope.cookies(for: dsid) != nil,
-           let restored = try? TFLogin.restoreContextFromSnapshot(
-               dsid: dsid, amdm: amdm, storeFront: store.storeFront, log: Self.log)
-        {
-            context = restored
-        } else {
-            context = try TFLogin.context(
-                dsid: dsid, cookies: cookies, amdm: store.amdM,
-                storeFront: store.storeFront.isEmpty ? nil : store.storeFront,
-                log: Self.log)
-        }
+        // Always build from the merged fresh jar; TFLogin.context
+        // re-snapshots it, so the persisted jar tracks the latest
+        // login instead of shadowing it.
+        let context = try TFLogin.context(
+            dsid: dsid, cookies: cookies, amdm: store.amdM,
+            storeFront: store.storeFront.isEmpty ? nil : store.storeFront,
+            log: Self.log)
         // On-Device Anisette OFF: the selected remote server is
         // the Anisette source, so its GrandSlam headers ride on
         // the TestFlight authenticate request. A fetch failure is

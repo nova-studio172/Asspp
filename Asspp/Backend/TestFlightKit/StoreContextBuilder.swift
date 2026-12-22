@@ -50,22 +50,45 @@ public enum StoreContextBuilder {
         }
     }
 
-    /// Keeps exactly the allowed ten, reports what was dropped by count only.
+    /// Cookies a Configurator-flavor store login (Asspp's Rust core)
+    /// always produces. The three Mac-exchange cookies
+    /// (`mt-tkn-`, `mz_at0-`, `mz_at_mau-`) only appear after a Mac
+    /// PET store exchange, which Asspp's on-device login does not
+    /// perform; requiring them made TestFlight fail with
+    /// "session data incomplete" immediately after a successful
+    /// sign-in while Purchased/download worked. They are kept when
+    /// present (snapshot from a Mac exchange) but not required;
+    /// `mz_at0_fr-<dsid>`, the Configurator counterpart, travels
+    /// instead.
+    public static func requiredNames(dsid: String) -> [String] {
+        [
+            "X-Dsid", "hsaccnt", "itspod", "mz_at_ssl-" + dsid,
+            "pldfltcid", "tv-pldfltcid", "wosid-lite",
+        ]
+    }
+
+    /// Keeps the allowed ten (plus `mz_at0_fr-<dsid>`), fails only
+    /// when a required cookie is missing, naming it.
     public static func whitelist(_ cookies: [String: String], dsid: String,
                                  log: @escaping @Sendable (String) -> Void) throws -> [String: String] {
-        let allowed = allowedNames(dsid: dsid)
+        let allowed = allowedNames(dsid: dsid) + ["mz_at0_fr-" + dsid]
         var kept: [String: String] = [:]
         for name in allowed {
             if let value = cookies[name], !value.isEmpty { kept[name] = value }
         }
         let dropped = cookies.count - kept.count
-        let missing = allowed.filter { kept[$0] == nil }
+        let missingRequired = requiredNames(dsid: dsid).filter { kept[$0] == nil }
+        let missingOptional = allowedNames(dsid: dsid).filter { kept[$0] == nil }
         if dropped > 0 {
             log("cookies: 丢弃 " + String(dropped) + " 个白名单外的项")
         }
-        guard missing.isEmpty else {
-            throw TFError.invariant("cookie 白名单", expected: allowed.joined(separator: ","),
-                                    actual: "缺少 " + missing.joined(separator: ","))
+        if !missingOptional.isEmpty {
+            log("cookies: 缺少可选 Mac cookie " + missingOptional.joined(separator: ",")
+                + "（Configurator 登录不产生，继续）")
+        }
+        guard missingRequired.isEmpty else {
+            throw TFError.invariant("cookie 白名单", expected: requiredNames(dsid: dsid).joined(separator: ","),
+                                    actual: "缺少 " + missingRequired.joined(separator: ","))
         }
         return kept
     }
@@ -97,7 +120,11 @@ public enum StoreContextBuilder {
 
         var headers = macHeaders
         headers["User-Agent"] = TFConstants.effectiveUserAgent
-        headers["X-Apple-Store-Front"] = TFStoreCapture.storeFront ?? TFStoreCapture.defaultStoreFront
+        // TestFlight presents a Mac identity; the storefront flavor
+        // must match (,13 Mac App Store), not the Configurator ,34
+        // the core login was issued under.
+        headers["X-Apple-Store-Front"] = Self.macStoreFront(
+            TFStoreCapture.storeFront ?? TFStoreCapture.defaultStoreFront)
         headers["X-Apple-Device-Model"] = TFConstants.macModel
         headers["X-Apple-TA-Device"] = TFConstants.macModel
         headers["X-Apple-TestFlight-iOS"] = "0"
@@ -142,6 +169,14 @@ public enum StoreContextBuilder {
         return TFContext(body: data, hardware20: hardware20,
                          storefront: fullFront, headers: identity, dsid: dsid,
                          storeCookies: cookies)
+    }
+
+    /// Rewrites a storefront's flavor segment to the Mac App Store
+    /// flavor (,13), keeping region and language segments.
+    public static func macStoreFront(_ front: String) -> String {
+        var parts = front.split(separator: ",", omittingEmptySubsequences: false).map(String.init)
+        if parts.count >= 2 { parts[1] = "13" } else { parts.append("13") }
+        return parts.joined(separator: ",")
     }
 
     /// `kbSync` / `udid` / `DsPrsId` must describe one identity; a mixed set installs the

@@ -354,6 +354,9 @@ final class StoreCoreService: StoreSessionProvider, @unchecked Sendable {
                 _ = try? AppStore.this.save(email: session.email, account: bridged)
             }
         }
+        // A fresh login supersedes any persisted TestFlight cookie
+        // snapshot; TF rebuilds it from the new jar.
+        AccountScope.remove(dsid: account.account.directoryServicesIdentifier)
         // Surfaces stuck on a stale error / empty list (e.g. Home
         // after a cancelled-then-completed 2FA from Downloads)
         // reload now that the session is back.

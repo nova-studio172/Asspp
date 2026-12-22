@@ -378,8 +378,13 @@ public enum TFError: LocalizedError {
             return String(localized: "Cancelled.")
         case .networkLost:
             return String(localized: "Network interrupted. Please try again later.")
-        case .invariant:
-            return String(localized: "TestFlight session data is incomplete. Sign in again and retry.")
+        case let .invariant(item, _, actual):
+            // Name what is missing (cookie names / field names only,
+            // dsid suffixes redacted) instead of telling a user who
+            // just signed in to sign in again.
+            let detail = actual.hasPrefix("缺少 ") ? String(actual.dropFirst(3)) : item
+            return String(format: String(localized: "TestFlight session data is incomplete (missing %@)."),
+                          TFRedaction.clean(detail))
         }
     }
 }
