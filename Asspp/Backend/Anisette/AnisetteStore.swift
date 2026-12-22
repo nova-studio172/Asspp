@@ -13,7 +13,9 @@ import Observation
 @Observable
 @MainActor
 final class AnisetteStore {
-    static let defaultSourceURLString = "https://servers.sidestore.io/servers.json"
+    static let defaultSourceURLString = "https://raw.githubusercontent.com/nova-studio172/anisette-servers/main/servers.json"
+    /// Previous default; stored values equal to it migrate to the new default.
+    private static let legacyDefaultSourceURLString = "https://servers.sidestore.io/servers.json"
 
     enum DefaultsKey {
         static let onDevice = "AnisetteOnDevice"
@@ -85,8 +87,10 @@ final class AnisetteStore {
         self.session = session
         self.adiPBStore = adiPBStore
         onDeviceAnisette = Self.isOnDeviceEnabled(defaults: defaults)
-        sourceURLString = defaults.string(forKey: DefaultsKey.sourceURL)
-            ?? Self.defaultSourceURLString
+        let storedSource = defaults.string(forKey: DefaultsKey.sourceURL)
+        sourceURLString = (storedSource == nil || storedSource == Self.legacyDefaultSourceURLString)
+            ? Self.defaultSourceURLString
+            : storedSource!
         selectedAddress = defaults.string(forKey: DefaultsKey.selectedAddress)
         localFallbackAddress = defaults.string(forKey: DefaultsKey.localFallbackAddress) ?? ""
     }
