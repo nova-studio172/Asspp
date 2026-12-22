@@ -30,14 +30,14 @@ final class AnisetteStore {
     /// ipatool-rs local pipeline), matching SideStore's toggle.
     /// OFF means the selected remote server is the Anisette source
     /// for GrandSlam-style headers.
-    static func isOnDeviceEnabled(defaults: UserDefaults = .standard) -> Bool {
+    nonisolated static func isOnDeviceEnabled(defaults: UserDefaults = .standard) -> Bool {
         defaults.object(forKey: DefaultsKey.onDevice) as? Bool ?? true
     }
 
     /// Address of the remote server that is in effect when
     /// On-Device Anisette is OFF: the local/LAN fallback when set,
     /// otherwise the selected list entry.
-    static func effectiveRemoteAddress(defaults: UserDefaults = .standard) -> String? {
+    nonisolated static func effectiveRemoteAddress(defaults: UserDefaults = .standard) -> String? {
         let fallback = defaults.string(forKey: DefaultsKey.localFallbackAddress)?
             .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         if !fallback.isEmpty { return fallback }

@@ -84,23 +84,23 @@ struct TestFlightKitService: TestFlightService {
         // the Anisette source, so its GrandSlam headers ride on
         // the TestFlight authenticate request. A fetch failure is
         // surfaced, not silently dropped — the user chose remote.
-        var context = context
+        var mergedContext = context
         if let remote = try await AnisetteService.remoteHeadersIfEnabled() {
-            var headers = context.headers
+            var headers = mergedContext.headers
             for (name, value) in remote.headers {
                 headers[name] = value
             }
-            context = TFContext(body: context.body,
-                                hardware20: context.hardware20,
-                                storefront: context.storefront,
+            mergedContext = TFContext(body: mergedContext.body,
+                                hardware20: mergedContext.hardware20,
+                                storefront: mergedContext.storefront,
                                 headers: headers,
-                                dsid: context.dsid,
-                                storeCookies: context.storeCookies)
+                                dsid: mergedContext.dsid,
+                                storeCookies: mergedContext.storeCookies)
             Self.log("remote anisette headers merged: "
                 + remote.headers.keys.sorted().joined(separator: ","))
         }
-        let session = try await TFAPI.authenticate(context: context, log: Self.log)
-        return Authenticated(context: context, session: session)
+        let session = try await TFAPI.authenticate(context: mergedContext, log: Self.log)
+        return Authenticated(context: mergedContext, session: session)
     }
 
     // MARK: - List / detail
