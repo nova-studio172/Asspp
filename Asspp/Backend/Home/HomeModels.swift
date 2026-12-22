@@ -7,6 +7,7 @@
 //  bundle ID, which collides across accounts and builds.
 //
 
+import ApplePackage
 import Foundation
 
 enum HomeSegment: String, CaseIterable, Identifiable, Sendable {
@@ -34,8 +35,49 @@ struct PurchasedApp: Identifiable, Hashable, Sendable {
     var artworkURL: URL?
     var purchaseDate: Date?
     var isDelisted: Bool = false
+    // Catalog metadata enriched via iTunes Lookup (see
+    // PurchasedMetadataEnricher) so the purchased detail page is the
+    // same ProductView search results open, with developer,
+    // compatibility, size, genre, rating and release notes filled.
+    var artistName: String = ""
+    var appDescription: String = ""
+    var releaseNotes: String?
+    var primaryGenreName: String = ""
+    var fileSizeBytes: Int64?
+    var averageUserRating: Double = 0
+    var userRatingCount: Int = 0
+    var minimumOsVersion: String = ""
+    var price: Double?
+    var formattedPrice: String?
+    var releaseDate: String = ""
+    var screenshotURLs: [String] = []
 
     var id: String { "\(accountID)|\(appID)|\(bundleID)" }
+
+    /// The same package model search results carry into ProductView.
+    var appPackage: AppStore.AppPackage {
+        var software = ApplePackage.Software(
+            id: Int64(appID) ?? 0,
+            bundleID: bundleID,
+            name: name,
+            version: version ?? "",
+            artistName: artistName.isEmpty ? developerName : artistName,
+            sellerName: developerName,
+            description: appDescription,
+            averageUserRating: averageUserRating,
+            userRatingCount: userRatingCount,
+            artworkUrl: artworkURL?.absoluteString ?? "",
+            screenshotUrls: screenshotURLs,
+            minimumOsVersion: minimumOsVersion,
+            releaseDate: releaseDate,
+            formattedPrice: formattedPrice,
+            primaryGenreName: primaryGenreName
+        )
+        software.price = price
+        software.fileSizeBytes = fileSizeBytes.map(String.init)
+        software.releaseNotes = releaseNotes
+        return AppStore.AppPackage(software: software)
+    }
 }
 
 enum TestFlightDownloadState: Equatable, Hashable, Sendable {

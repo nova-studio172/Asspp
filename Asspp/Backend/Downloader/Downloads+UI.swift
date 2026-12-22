@@ -59,7 +59,9 @@ extension Downloads {
 }
 
 extension Downloads {
-    func startDownload(for package: AppStore.AppPackage, accountID: String) async throws {
+    /// Legacy Digger pipeline, macOS/simulator fallback only.
+    /// All iOS download entry points go through DownloadCoordinator.
+    func startLegacyDownload(for package: AppStore.AppPackage, accountID: String) async throws {
         try await AppStore.this.withAccount(id: accountID) { account in
             let downloadOutput = try await StoreDownloadService.download(account: &account.account, package: package)
             let request = try Downloads.this.add(request: .init(

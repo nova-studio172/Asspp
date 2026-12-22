@@ -36,7 +36,7 @@ struct AccountDetailView: View {
             }
             Section {
                 Button { copyToClipboard(account?.account.store) } label: {
-                    Text("\(StoreFrontID.normalized(account?.account.store ?? "")) - \(ApplePackage.Configuration.countryCode(for: StoreFrontID.normalized(account?.account.store ?? "")) ?? "Unknown")")
+                    Text("\(StoreFrontID.normalized(account?.account.store ?? "")) - \(StorefrontCatalog.countryCode(forStoreFront: account?.account.store ?? "") ?? "Unknown")")
                 }
                 .foregroundStyle(.primary)
             } header: {

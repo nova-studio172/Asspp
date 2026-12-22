@@ -104,17 +104,15 @@ struct ProductView: View {
         } message: {}
     }
 
-    /// Rotates the password token and requests a license for the current
-    /// account. Sets `licenseHint` to a success message; callers handle errors.
+    /// Claims a free license through the modern core
+    /// (DownloadCoordinator -> FFI purchase_license); the upstream
+    /// rotate-token purchase flow is dead. Sets `licenseHint` to a
+    /// success message; callers handle errors.
     private func acquireLicense() async throws {
         guard let account else { return }
-        try await vm.withAccount(id: account.id) { userAccount in
-            try await ApplePackage.Authenticator.rotatePasswordToken(for: &userAccount.account)
-            try await ApplePackage.Purchase.purchase(
-                account: &userAccount.account,
-                app: archive.package.software,
-            )
-        }
+        try await DownloadCoordinator.shared.acquireLicense(
+            package: archive.package, account: account
+        )
         licenseHint = Hint(message: String(localized: "Request Succeeded"), color: .green)
     }
 
@@ -142,8 +140,10 @@ struct ProductView: View {
     var packageDetails: some View {
         Section {
             CopyableRow(label: "Bundle ID", value: archive.package.software.bundleID, monospaced: true)
-            Text("Developer")
-                .badge(archive.package.software.sellerName)
+            if !archive.package.software.sellerName.isEmpty {
+                Text("Developer")
+                    .badge(archive.package.software.sellerName)
+            }
             if !archive.package.software.primaryGenreName.isEmpty {
                 Text("Category")
                     .badge(archive.package.software.primaryGenreName)
@@ -152,8 +152,10 @@ struct ProductView: View {
                 Text("Size")
                     .badge(formattedSize)
             }
-            Text("Compatibility")
-                .badge("\(archive.package.software.minimumOsVersion)+")
+            if !archive.package.software.minimumOsVersion.isEmpty {
+                Text("Compatibility")
+                    .badge("iOS \(archive.package.software.minimumOsVersion)+")
+            }
             if archive.package.software.userRatingCount > 0 {
                 Text("Rating")
                     .badge("\(String(format: "%.1f", archive.package.software.averageUserRating)) (\(archive.package.software.userRatingCount))")
@@ -222,16 +224,18 @@ struct ProductView: View {
                 AsyncButton {
                     guard let account else { return }
                     do {
-                        try await dvm.startDownload(for: archive.package, accountID: account.id)
+                        let req = try await DownloadCoordinator.shared.requestDownload(
+                            package: archive.package, account: account
+                        )
                         hint = Hint(message: String(localized: "Download Requested"), color: nil)
-                        if let req = dvm.downloadRequest(forArchive: archive.package) {
-                            navigationPath.append(req)
-                        }
+                        navigationPath.append(req)
                     } catch {
-                        if case ApplePackageError.licenseRequired = error, archive.package.software.price == 0 {
+                        if archive.package.software.price == 0,
+                           error.localizedDescription.localizedCaseInsensitiveContains("license")
+                        {
                             showLicenseAlert = true
                         } else {
-                            hint = Hint(message: String(localized: "Unable to retrieve download URL. Please try again later.") + "\n" + error.localizedDescription, color: .red)
+                            hint = Hint(message: StoreCoreService.friendlyMessage(for: error), color: .red)
                         }
                         throw error
                     }

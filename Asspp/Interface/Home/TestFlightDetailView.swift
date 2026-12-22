@@ -104,7 +104,21 @@ struct TestFlightDetailView: View {
                     .multilineTextAlignment(.center)
             }
 
+            if (currentApp.subtitle ?? "").isEmpty, !currentApp.developerName.isEmpty {
+                Text(currentApp.developerName)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+            }
+
             primaryButton
+
+            if case let .failed(message) = currentApp.downloadState {
+                Text(message)
+                    .font(.footnote)
+                    .foregroundStyle(.red)
+                    .multilineTextAlignment(.center)
+            }
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 8)

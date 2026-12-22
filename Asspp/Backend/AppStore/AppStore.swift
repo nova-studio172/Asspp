@@ -136,13 +136,13 @@ class AppStore {
 
     var possibleRegions: Set<String> {
         Set(accounts.compactMap {
-            ApplePackage.Configuration.countryCode(for: StoreFrontID.normalized($0.account.store))
+            StorefrontCatalog.countryCode(forStoreFront: $0.account.store)
         })
     }
 
     func eligibleAccounts(for region: String) -> [UserAccount] {
         accounts.filter {
-            ApplePackage.Configuration.countryCode(for: StoreFrontID.normalized($0.account.store)) == region
+            StorefrontCatalog.countryCode(forStoreFront: $0.account.store) == region
         }
     }
 

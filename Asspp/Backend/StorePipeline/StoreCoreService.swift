@@ -84,6 +84,13 @@ final class StoreCoreService: StoreSessionProvider, @unchecked Sendable {
         if let core { return core }
         do {
             let created = try IpatoolCore(dataDirOverride: nil, cacheDirOverride: nil)
+            // Prefer the core's live global storefront list over the
+            // static fallback table.
+            StorefrontCatalog.registerRuntimeStorefronts(
+                created.supportedStorefronts().map {
+                    (storefrontID: $0.storeFrontId, countryCode: $0.countryCode)
+                }
+            )
             core = created
             return created
         } catch {
@@ -122,8 +129,24 @@ final class StoreCoreService: StoreSessionProvider, @unchecked Sendable {
                     return String(localized: "This app is already downloading. Check the Downloads tab.")
                 }
                 return String(localized: "Download failed. Please try again.")
-            default:
-                break
+            case .LicenseRequired:
+                return String(localized: "A license is required for this app. Acquire the license first, then download.")
+            case .NotAuthenticated:
+                return String(localized: "Not signed in to an Apple ID account.")
+            case .InvalidCredentials:
+                return String(localized: "Incorrect Apple ID or password.")
+            case .AuthCodeRequired:
+                return String(localized: "Two-factor authentication code required.")
+            case .Cancelled:
+                return String(localized: "Cancelled.")
+            case let .Network(message), let .Store(message), let .Io(message):
+                if message.localizedCaseInsensitiveContains("terms") {
+                    return String(localized: "Apple requires accepting the updated App Store terms for this account. Accept them in the App Store, then try again.")
+                }
+                if message.contains("already being downloaded") {
+                    return String(localized: "This app is already downloading. Check the Downloads tab.")
+                }
+                return message
             }
         }
         let text = error.localizedDescription
@@ -202,8 +225,21 @@ final class StoreCoreService: StoreSessionProvider, @unchecked Sendable {
 
     /// Downloads an IPA through the Rust core (license purchase,
     /// SAP/AMD, SINF injection included) and returns its file URL.
+    /// Claims a free license for `appID` under the active account
+    /// (FFI purchase_license). The vendored bindings expose no
+    /// terms-acceptance call; terms errors surface as a friendly
+    /// message telling the user to accept in the App Store.
+    func purchaseLicense(appID: Int64) async throws {
+        do {
+            try await requireCore().purchaseLicense(appId: appID, platform: .iphone)
+        } catch {
+            throw StoreCoreError.message(Self.friendlyMessage(for: error))
+        }
+    }
+
     func downloadIPA(
         appID: Int64, bundleID: String, name: String, artworkURL: String?,
+        externalVersionID: String? = nil,
         progress: @escaping @Sendable (Double) -> Void = { _ in }
     ) async throws -> URL {
         do {
@@ -212,7 +248,7 @@ final class StoreCoreService: StoreSessionProvider, @unchecked Sendable {
                 bundleId: bundleID,
                 appName: name,
                 artworkUrl: artworkURL,
-                externalVersionId: nil,
+                externalVersionId: externalVersionID,
                 platform: .iphone,
                 autoPurchase: true,
                 progress: DownloadProgressRelay(progress),
@@ -233,6 +269,10 @@ final class StoreCoreService: StoreSessionProvider, @unchecked Sendable {
 
     func login(email: String, password: String, authCode: String?) async throws -> Never {
         throw StoreCoreError.unavailableOnThisPlatform
+    }
+
+    static func friendlyMessage(for error: Error) -> String {
+        error.localizedDescription
     }
 
     func storeSession(accountID: String?) async throws -> StoreSession {
@@ -275,7 +315,7 @@ struct StoreCorePurchasedService: PurchasedService {
             directoryServicesID: account.account.directoryServicesIdentifier
         )
         let apps = try await core.purchasedApps()
-        return apps.map { app in
+        let mapped = apps.map { app in
             PurchasedApp(
                 accountID: account.id,
                 appID: String(app.id),
@@ -288,35 +328,13 @@ struct StoreCorePurchasedService: PurchasedService {
                 isDelisted: false
             )
         }
+        let country = StorefrontCatalog.countryCode(forStoreFront: account.account.store) ?? "US"
+        return await PurchasedMetadataEnricher.enrich(mapped, countryCode: country)
         #else
         throw StoreCoreError.unavailableOnThisPlatform
         #endif
     }
 
-    func download(
-        _ app: PurchasedApp, account: AppStore.UserAccount,
-        progress: @escaping @Sendable (Double) -> Void
-    ) async throws -> URL {
-        #if os(iOS) && !targetEnvironment(simulator)
-        let core = StoreCoreService.shared
-        try core.activateAccount(
-            email: account.account.email,
-            directoryServicesID: account.account.directoryServicesIdentifier
-        )
-        guard let appID = Int64(app.appID) else {
-            throw StoreCoreError.message(String(localized: "Invalid app identifier."))
-        }
-        return try await core.downloadIPA(
-            appID: appID,
-            bundleID: app.bundleID,
-            name: app.name,
-            artworkURL: app.artworkURL?.absoluteString,
-            progress: progress
-        )
-        #else
-        throw StoreCoreError.unavailableOnThisPlatform
-        #endif
-    }
 }
 
 /// Tolerant parser for the Rust cookie_store JSON dump. The exact

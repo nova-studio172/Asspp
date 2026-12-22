@@ -72,7 +72,7 @@
             installedApps[device.id, default: []].insert(InstalledAppInfo(
                 package: package,
                 storeID: account.store,
-                region: ApplePackage.Configuration.countryCode(for: StoreFrontID.normalized(account.store)) ?? "--",
+                region: StorefrontCatalog.countryCode(forStoreFront: account.store) ?? "--",
                 accountID: account.appleId,
             ))
         }
@@ -156,7 +156,7 @@
             updatedApp.package = .init(software: latest)
             var request = await Downloads.this.downloadRequest(forArchive: updatedApp.package)
             if request == nil {
-                try await Downloads.this.startDownload(for: updatedApp.package, accountID: updatedApp.accountID)
+                _ = try await DownloadCoordinator.shared.requestDownload(package: updatedApp.package, accountID: updatedApp.accountID)
                 try await Task.sleep(for: .seconds(1))
                 request = await Downloads.this.downloadRequest(forArchive: updatedApp.package)
             }

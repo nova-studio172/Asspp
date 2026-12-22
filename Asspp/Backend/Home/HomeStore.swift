@@ -28,10 +28,9 @@ final class HomeStore {
     var testFlight: [TestFlightApp] = []
     var isLoading = false
     var errorMessage: String?
-    /// Purchased rows currently downloading (row id -> fraction).
+    /// Purchased rows currently downloading (row id -> fraction),
+    /// mirrored from DownloadCoordinator for row indicators.
     var purchasedDownloadProgress: [PurchasedApp.ID: Double] = [:]
-    /// Last finished purchased IPA, for share/install affordance.
-    var lastDownloadedIPA: URL?
 
     /// Persisted selection. The value is the account email (the
     /// existing `UserAccount.id`), so it must be redacted in Demo Mode
@@ -116,78 +115,50 @@ final class HomeStore {
         }
     }
 
+    /// Unified download entry: DownloadCoordinator owns progress
+    /// projection into the Downloads tab, duplicate guard and
+    /// friendly errors for every caller.
     func downloadPurchased(_ app: PurchasedApp, account: AppStore.UserAccount) async {
         guard purchasedDownloadProgress[app.id] == nil else { return }
-        purchasedDownloadProgress[app.id] = 0
         errorMessage = nil
-        // Project into the Downloads tab immediately so the user can
-        // find the IPA (progress + install/share) there.
-        let package = AppStore.AppPackage(software: ApplePackage.Software(
-            id: Int64(app.appID) ?? 0,
-            bundleID: app.bundleID,
-            name: app.name,
-            version: app.version ?? "",
-            artistName: app.developerName,
-            sellerName: app.developerName,
-            description: "",
-            averageUserRating: 0,
-            userRatingCount: 0,
-            artworkUrl: app.artworkURL?.absoluteString ?? "",
-            screenshotUrls: [],
-            minimumOsVersion: "",
-            releaseDate: "",
-            primaryGenreName: ""
-        ))
-        let manifest = Downloads.this.beginExternalDownload(account: account, package: package)
-        defer { purchasedDownloadProgress[app.id] = nil }
         do {
-            let fileURL = try await purchasedService.download(app, account: account) { fraction in
-                Task { @MainActor in
-                    self.purchasedDownloadProgress[app.id] = fraction
-                    Downloads.this.updateExternalDownload(manifest, percent: fraction)
-                }
-            }
-            try Downloads.this.finishExternalDownload(manifest, ipaAt: fileURL)
-            lastDownloadedIPA = manifest.targetLocation
-            logger.info("purchased download finished: \(fileURL.lastPathComponent)")
+            let manifest = try await DownloadCoordinator.shared.requestDownload(
+                package: app.appPackage, account: account
+            )
+            observeProgress(manifest: manifest, rowID: app.id)
         } catch {
-            Downloads.this.failExternalDownload(manifest, message: error.localizedDescription)
-            errorMessage = error.localizedDescription
+            errorMessage = StoreCoreService.friendlyMessage(for: error)
         }
     }
 
     func downloadTestFlight(_ app: TestFlightApp, account: AppStore.UserAccount) async {
         guard !app.downloadState.isBusy else { return }
-        updateTestFlightState(app.id, .downloading(progress: 0))
-        let package = AppStore.AppPackage(software: ApplePackage.Software(
-            id: Int64(app.appID) ?? 0,
-            bundleID: app.bundleID,
-            name: app.name,
-            version: app.version,
-            artistName: app.developerName,
-            sellerName: app.developerName,
-            description: "",
-            averageUserRating: 0,
-            userRatingCount: 0,
-            artworkUrl: app.artworkURL?.absoluteString ?? "",
-            screenshotUrls: [],
-            minimumOsVersion: "",
-            releaseDate: "",
-            primaryGenreName: ""
-        ))
-        let manifest = Downloads.this.beginExternalDownload(account: account, package: package)
-        do {
-            try await testFlightService.download(app, account: account)
-            let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-            let ipa = documents.appendingPathComponent("\(app.bundleID)-\(app.version)-\(app.buildNumber).ipa")
-            if FileManager.default.fileExists(atPath: ipa.path) {
-                try Downloads.this.finishExternalDownload(manifest, ipaAt: ipa)
-                lastDownloadedIPA = manifest.targetLocation
+        errorMessage = nil
+        _ = DownloadCoordinator.shared.requestTestFlightDownload(
+            app: app, account: account, service: testFlightService
+        ) { [weak self] state in
+            self?.updateTestFlightState(app.id, state)
+            if case let .failed(message) = state {
+                self?.errorMessage = message
             }
-            updateTestFlightState(app.id, .downloaded)
-        } catch {
-            Downloads.this.failExternalDownload(manifest, message: error.localizedDescription)
-            updateTestFlightState(app.id, .failed(message: error.localizedDescription))
+        }
+    }
+
+    /// Mirrors coordinator/manifest progress into the purchased row
+    /// until the download reaches a terminal state.
+    private func observeProgress(manifest: PackageManifest, rowID: PurchasedApp.ID) {
+        purchasedDownloadProgress[rowID] = manifest.state.percent
+        Task { @MainActor in
+            while manifest.state.status == .downloading || manifest.state.status == .pending {
+                purchasedDownloadProgress[rowID] =
+                    DownloadCoordinator.shared.progress(bundleID: manifest.package.software.bundleID)
+                    ?? manifest.state.percent
+                try? await Task.sleep(for: .milliseconds(300))
+            }
+            purchasedDownloadProgress[rowID] = nil
+            if manifest.state.status == .failed, let message = manifest.state.error {
+                errorMessage = message
+            }
         }
     }
 

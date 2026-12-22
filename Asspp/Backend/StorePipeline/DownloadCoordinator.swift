@@ -1,0 +1,185 @@
+//
+//  DownloadCoordinator.swift
+//  Asspp
+//
+//  THE single download/license entry point for the whole app.
+//  Home Purchased "Get", ProductView "Request Download" (search
+//  and purchased detail alike), version-history download, direct
+//  download, device update check and TestFlight download all go
+//  through here, so progress projection into the Downloads tab,
+//  duplicate guard and friendly errors behave identically
+//  everywhere. Do not add another download path.
+//
+
+import ApplePackage
+import Foundation
+import Observation
+
+@Observable
+@MainActor
+final class DownloadCoordinator {
+    static let shared = DownloadCoordinator()
+
+    /// In-flight progress by bundle ID, for row-level indicators.
+    private(set) var progressByBundleID: [String: Double] = [:]
+
+    private init() {}
+
+    func isDownloading(bundleID: String) -> Bool {
+        progressByBundleID[bundleID] != nil
+            || Downloads.this.manifests.contains {
+                $0.package.software.bundleID == bundleID && $0.state.status == .downloading
+            }
+    }
+
+    func progress(bundleID: String) -> Double? {
+        progressByBundleID[bundleID]
+    }
+
+    // MARK: - Store download (purchased / product / history / direct)
+
+    /// Requests a store download and returns its Downloads-tab
+    /// manifest. If the same app is already downloading, returns
+    /// the existing manifest instead of erroring or duplicating.
+    /// The transfer runs in the background; observe the manifest
+    /// (Downloads tab / PackageView) for progress and completion.
+    @discardableResult
+    func requestDownload(
+        package: AppStore.AppPackage,
+        account: AppStore.UserAccount
+    ) async throws -> PackageManifest {
+        let bundleID = package.software.bundleID
+        if let existing = Downloads.this.manifests.first(where: {
+            $0.package.software.bundleID == bundleID
+                && $0.package.externalVersionID == package.externalVersionID
+                && $0.state.status == .downloading
+        }) {
+            return existing
+        }
+
+        #if os(iOS) && !targetEnvironment(simulator)
+        let manifest = Downloads.this.beginExternalDownload(account: account, package: package)
+        progressByBundleID[bundleID] = 0
+        Task { @MainActor in
+            do {
+                let core = StoreCoreService.shared
+                try core.activateAccount(
+                    email: account.account.email,
+                    directoryServicesID: account.account.directoryServicesIdentifier
+                )
+                let fileURL = try await core.downloadIPA(
+                    appID: package.software.id,
+                    bundleID: bundleID,
+                    name: package.software.name,
+                    artworkURL: package.software.artworkUrl.isEmpty ? nil : package.software.artworkUrl,
+                    externalVersionID: package.externalVersionID
+                ) { fraction in
+                    Task { @MainActor in
+                        self.progressByBundleID[bundleID] = fraction
+                        Downloads.this.updateExternalDownload(manifest, percent: fraction)
+                    }
+                }
+                try Downloads.this.finishExternalDownload(manifest, ipaAt: fileURL)
+            } catch {
+                Downloads.this.failExternalDownload(
+                    manifest, message: StoreCoreService.friendlyMessage(for: error)
+                )
+            }
+            progressByBundleID[bundleID] = nil
+        }
+        return manifest
+        #else
+        // macOS / simulator: no Rust core; legacy Digger pipeline.
+        try await Downloads.this.startLegacyDownload(for: package, accountID: account.id)
+        guard let manifest = Downloads.this.downloadRequest(forArchive: package) else {
+            throw StoreCoreError.message(String(localized: "Download failed. Please try again."))
+        }
+        return manifest
+        #endif
+    }
+
+    /// Same entry, resolved by account id (history / device update).
+    @discardableResult
+    func requestDownload(package: AppStore.AppPackage, accountID: String) async throws -> PackageManifest {
+        guard let account = AppStore.this.accounts.first(where: { $0.id == accountID }) else {
+            throw StoreCoreError.notSignedIn
+        }
+        return try await requestDownload(package: package, account: account)
+    }
+
+    // MARK: - License
+
+    /// Claims a free license through the modern core
+    /// (FFI purchase_license). Replaces the dead upstream
+    /// rotate-token + Purchase.purchase flow.
+    func acquireLicense(package: AppStore.AppPackage, account: AppStore.UserAccount) async throws {
+        #if os(iOS) && !targetEnvironment(simulator)
+        let core = StoreCoreService.shared
+        try core.activateAccount(
+            email: account.account.email,
+            directoryServicesID: account.account.directoryServicesIdentifier
+        )
+        try await core.purchaseLicense(appID: package.software.id)
+        #else
+        throw StoreCoreError.unavailableOnThisPlatform
+        #endif
+    }
+
+    // MARK: - TestFlight download
+
+    /// TestFlight build download, projected into the Downloads tab
+    /// exactly like store downloads. Returns the manifest; the
+    /// transfer runs in the background.
+    @discardableResult
+    func requestTestFlightDownload(
+        app: TestFlightApp,
+        account: AppStore.UserAccount,
+        service: any TestFlightService = TestFlightClientService(),
+        onState: @escaping @MainActor (TestFlightDownloadState) -> Void = { _ in }
+    ) -> PackageManifest {
+        let package = AppStore.AppPackage(software: ApplePackage.Software(
+            id: Int64(app.appID) ?? 0,
+            bundleID: app.bundleID,
+            name: app.name,
+            version: app.version,
+            artistName: app.developerName,
+            sellerName: app.developerName,
+            description: app.appDescription ?? "",
+            averageUserRating: 0,
+            userRatingCount: 0,
+            artworkUrl: app.artworkURL?.absoluteString ?? "",
+            screenshotUrls: [],
+            minimumOsVersion: app.minimumOSVersion ?? "",
+            releaseDate: "",
+            formattedPrice: nil,
+            primaryGenreName: ""
+        ))
+        if let existing = Downloads.this.manifests.first(where: {
+            $0.package.software.bundleID == app.bundleID && $0.state.status == .downloading
+        }) {
+            return existing
+        }
+        let manifest = Downloads.this.beginExternalDownload(account: account, package: package)
+        progressByBundleID[app.bundleID] = 0
+        onState(.downloading(progress: 0))
+        Task { @MainActor in
+            do {
+                let fileURL = try await service.download(app, account: account) { fraction in
+                    Task { @MainActor in
+                        self.progressByBundleID[app.bundleID] = fraction
+                        Downloads.this.updateExternalDownload(manifest, percent: fraction)
+                        onState(.downloading(progress: fraction))
+                    }
+                }
+                try Downloads.this.finishExternalDownload(manifest, ipaAt: fileURL)
+                onState(.downloaded)
+            } catch {
+                let message = StoreCoreService.friendlyMessage(for: error)
+                Downloads.this.failExternalDownload(manifest, message: message)
+                onState(.failed(message: message))
+            }
+            progressByBundleID[app.bundleID] = nil
+        }
+        return manifest
+    }
+}

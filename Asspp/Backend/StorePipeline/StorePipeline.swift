@@ -36,16 +36,19 @@ protocol AnisetteHeaderProvider: Sendable {
 /// appear; first sync is full, later refreshes are incremental.
 protocol PurchasedService: Sendable {
     func fetchPurchased(account: AppStore.UserAccount) async throws -> [PurchasedApp]
-    /// Downloads the IPA (license + SINF handled by the core) and
-    /// returns the local file URL.
-    func download(_ app: PurchasedApp, account: AppStore.UserAccount, progress: @escaping @Sendable (Double) -> Void) async throws -> URL
+    // Downloads go through DownloadCoordinator, the single entry
+    // point shared by every surface.
 }
 
 /// TestFlight is not part of ipatool. This is a separate client
 /// pipeline for the signed-in account's testing list.
 protocol TestFlightService: Sendable {
     func fetchTestFlightApps(account: AppStore.UserAccount) async throws -> [TestFlightApp]
-    func download(_ app: TestFlightApp, account: AppStore.UserAccount) async throws
+    /// Downloads the build IPA and returns its local file URL.
+    func download(
+        _ app: TestFlightApp, account: AppStore.UserAccount,
+        progress: @escaping @Sendable (Double) -> Void
+    ) async throws -> URL
 }
 
 enum StorePipelineError: LocalizedError {
@@ -67,9 +70,6 @@ struct UnimplementedPurchasedService: PurchasedService {
         throw StorePipelineError.notImplemented("Purchased sync")
     }
 
-    func download(_ app: PurchasedApp, account: AppStore.UserAccount, progress: @escaping @Sendable (Double) -> Void) async throws -> URL {
-        throw StorePipelineError.notImplemented("Purchased download")
-    }
 }
 
 struct UnimplementedTestFlightService: TestFlightService {
@@ -77,7 +77,10 @@ struct UnimplementedTestFlightService: TestFlightService {
         throw StorePipelineError.notImplemented("TestFlight")
     }
 
-    func download(_ app: TestFlightApp, account: AppStore.UserAccount) async throws {
+    func download(
+        _ app: TestFlightApp, account: AppStore.UserAccount,
+        progress: @escaping @Sendable (Double) -> Void
+    ) async throws -> URL {
         throw StorePipelineError.notImplemented("TestFlight download")
     }
 }

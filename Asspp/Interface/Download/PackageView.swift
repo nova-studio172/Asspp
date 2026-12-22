@@ -49,14 +49,18 @@ struct PackageView: View {
                 CopyableRow(label: "Bundle ID", value: archive.software.bundleID, monospaced: true)
                 Text("Version")
                     .badge(archive.software.version)
-                Text("Developer")
-                    .badge(archive.software.sellerName)
+                if !archive.software.sellerName.isEmpty {
+                    Text("Developer")
+                        .badge(archive.software.sellerName)
+                }
                 if !archive.software.primaryGenreName.isEmpty {
                     Text("Category")
                         .badge(archive.software.primaryGenreName)
                 }
-                Text("Compatibility")
-                    .badge("\(archive.software.minimumOsVersion)+")
+                if !archive.software.minimumOsVersion.isEmpty {
+                    Text("Compatibility")
+                        .badge("iOS \(archive.software.minimumOsVersion)+")
+                }
                 if archive.software.userRatingCount > 0 {
                     Text("Rating")
                         .badge("\(String(format: "%.1f", archive.software.averageUserRating)) (\(archive.software.userRatingCount))")
@@ -174,7 +178,7 @@ struct PackageView: View {
             Section {
                 Text(pkg.account.account.email)
                     .redacted(reason: .placeholder, isEnabled: vm.demoMode)
-                Text("\(pkg.account.account.store) - \(ApplePackage.Configuration.countryCode(for: pkg.account.account.store) ?? String(localized: "Unknown"))")
+                Text(StorefrontCatalog.displayLabel(forStoreFront: pkg.account.account.store))
             } header: {
                 Text("Account")
             } footer: {

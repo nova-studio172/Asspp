@@ -33,7 +33,20 @@ struct HomeView: View {
                 await store.reload(account: account)
             }
             .navigationDestination(for: TestFlightApp.self) { app in
+                // TestFlight has its own dedicated detail interface,
+                // never the App Store product page.
                 TestFlightDetailView(app: app, account: account, store: store)
+            }
+            .navigationDestination(for: PurchasedApp.self) { app in
+                // Purchased items open the exact same ProductView as
+                // search results, with enriched catalog metadata.
+                ProductView(
+                    archive: app.appPackage,
+                    region: StorefrontCatalog.countryCode(
+                        forStoreFront: account?.account.store ?? ""
+                    ) ?? "US",
+                    navigationPath: $navigationPath
+                )
             }
             .navigationDestination(for: PackageManifest.self) { manifest in
                 PackageView(pkg: manifest)
@@ -76,7 +89,7 @@ struct HomeView: View {
                             .foregroundStyle(.primary)
                             .sensitiveText(demoMode: appStore.demoMode)
                         if let account {
-                            Text(account.account.store)
+                            Text(StorefrontCatalog.displayLabel(forStoreFront: account.account.store))
                                 .font(.footnote)
                                 .foregroundStyle(.secondary)
                         }
@@ -116,17 +129,6 @@ struct HomeView: View {
             Section {
                 Text(errorMessage)
                     .foregroundStyle(.red)
-            }
-        }
-
-        if let ipa = store.lastDownloadedIPA {
-            Section {
-                ShareLink(item: ipa) {
-                    Label("Share Downloaded IPA", systemImage: "square.and.arrow.up")
-                }
-                Text("The IPA is also in the Downloads tab, where you can install it.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
             }
         }
 
@@ -174,19 +176,23 @@ struct HomeView: View {
         }
         ForEach(store.filteredPurchased) { app in
             HStack(spacing: 12) {
-                appIcon(url: app.artworkURL)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(app.name)
-                        .lineLimit(2)
-                    Text(app.developerName)
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                    Text(app.bundleID)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .sensitiveText(demoMode: appStore.demoMode)
+                NavigationLink(value: app) {
+                    HStack(spacing: 12) {
+                        appIcon(url: app.artworkURL)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(app.name)
+                                .lineLimit(2)
+                            Text(app.developerName)
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                            Text(app.bundleID)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                                .sensitiveText(demoMode: appStore.demoMode)
+                        }
+                    }
                 }
                 Spacer()
                 VStack(alignment: .trailing, spacing: 4) {

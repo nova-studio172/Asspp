@@ -74,7 +74,8 @@ struct TestFlightClientService: TestFlightService {
         let (data, response) = try await URLSession.shared.data(for: request)
         guard let http = response as? HTTPURLResponse, (200 ..< 300).contains(http.statusCode) else {
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-            let diag = "cookies=\(cookieDict.count) amdLen=\(store.amd?.count ?? 0) amdMLen=\(store.amdM?.count ?? 0) dsidLen=\(store.directoryServicesID.count) storeFront=\(StoreFrontID.normalized(store.storeFront)) tokenLen=\(store.passwordToken.count)"
+            let cookieNames = cookieDict.keys.sorted().joined(separator: ",")
+            let diag = "cookies=\(cookieDict.count) cookieNames=[\(cookieNames)] amdLen=\(store.amd?.count ?? 0) amdMLen=\(store.amdM?.count ?? 0) dsidLen=\(store.directoryServicesID.count) storeFront=\(StoreFrontID.normalized(store.storeFront)) tokenLen=\(store.passwordToken.count)"
             throw TestFlightError.sessionFailed("HTTP \(status) [\(diag)] \(String(data: data, encoding: .utf8) ?? "")")
         }
         let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
@@ -138,7 +139,10 @@ struct TestFlightClientService: TestFlightService {
 
     // MARK: - Download
 
-    func download(_ app: TestFlightApp, account: AppStore.UserAccount) async throws {
+    func download(
+        _ app: TestFlightApp, account: AppStore.UserAccount,
+        progress: @escaping @Sendable (Double) -> Void = { _ in }
+    ) async throws -> URL {
         let session = try await authenticate(account: account)
         // Resolve the current build id from batch detail.
         let detailJSON = try await getJSON(
@@ -167,7 +171,7 @@ struct TestFlightClientService: TestFlightService {
         guard let asset = Self.findDownloadAsset(json) else {
             throw TestFlightError.noDownloadAsset
         }
-        let (fileURL, _) = try await URLSession.shared.download(from: asset.url)
+        let fileURL = try await Self.downloadWithProgress(from: asset.url, progress: progress)
         let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         let destination = documents.appendingPathComponent("\(app.bundleID)-\(app.version)-\(app.buildNumber).ipa")
         try? FileManager.default.removeItem(at: destination)
@@ -178,6 +182,53 @@ struct TestFlightClientService: TestFlightService {
             try? sinf.write(to: destination.appendingPathExtension("sinf"))
         }
         logger.info("testflight download finished: \(destination.lastPathComponent)")
+        return destination
+    }
+
+    private static func downloadWithProgress(
+        from url: URL, progress: @escaping @Sendable (Double) -> Void
+    ) async throws -> URL {
+        final class Delegate: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
+            let progress: @Sendable (Double) -> Void
+            var continuation: CheckedContinuation<URL, Error>?
+            init(progress: @escaping @Sendable (Double) -> Void) { self.progress = progress }
+            func urlSession(
+                _: URLSession, downloadTask _: URLSessionDownloadTask,
+                didWriteData _: Int64, totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64
+            ) {
+                if totalBytesExpectedToWrite > 0 {
+                    progress(Double(totalBytesWritten) / Double(totalBytesExpectedToWrite))
+                }
+            }
+            func urlSession(
+                _: URLSession, downloadTask _: URLSessionDownloadTask,
+                didFinishDownloadingTo location: URL
+            ) {
+                // Move out of the temp location before it is reaped.
+                let kept = FileManager.default.temporaryDirectory
+                    .appendingPathComponent(UUID().uuidString + ".ipa")
+                do {
+                    try FileManager.default.moveItem(at: location, to: kept)
+                    continuation?.resume(returning: kept)
+                } catch {
+                    continuation?.resume(throwing: error)
+                }
+                continuation = nil
+            }
+            func urlSession(_: URLSession, task _: URLSessionTask, didCompleteWithError error: Error?) {
+                if let error {
+                    continuation?.resume(throwing: error)
+                    continuation = nil
+                }
+            }
+        }
+        let delegate = Delegate(progress: progress)
+        let session = URLSession(configuration: .default, delegate: delegate, delegateQueue: nil)
+        defer { session.finishTasksAndInvalidate() }
+        return try await withCheckedThrowingContinuation { continuation in
+            delegate.continuation = continuation
+            session.downloadTask(with: url).resume()
+        }
     }
 
     // MARK: - Headers
@@ -358,7 +409,7 @@ struct TestFlightClientService: TestFlightService {
             appID: appID,
             bundleID: bundleID,
             name: name,
-            subtitle: string(detail, ["subtitle", "tagline"]),
+            subtitle: string(detail, ["subtitle", "tagline", "subtitleText"]) ?? string(catalog, ["subtitle"]),
             developerName: string(detail, ["developerName", "providerName"])
                 ?? string(build, ["developerName", "providerName"])
                 ?? string(catalog, ["developerName", "providerName"]) ?? "",
@@ -372,14 +423,23 @@ struct TestFlightClientService: TestFlightService {
             whatToTest: localizedString(framework, ["testNotes"])
                 ?? localizedString(build, ["whatsNew", "whatToTest"]),
             appDescription: string(build, ["description"]) ?? string(detail, ["description"]),
-            supportedDevices: ((build["deviceFamilyInfo"] as? [[String: Any]]) ?? [])
-                .compactMap { $0["name"] as? String },
+            supportedDevices: {
+                let named = ((build["deviceFamilyInfo"] as? [[String: Any]]) ?? [])
+                    .compactMap { $0["name"] as? String }
+                if !named.isEmpty { return named }
+                let families = (build["deviceFamilies"] as? [Any])?
+                    .compactMap { ($0 as? NSNumber)?.intValue } ?? []
+                let names = families.compactMap { [1: "iPhone", 2: "iPad", 3: "Apple TV", 4: "Apple Watch", 6: "Mac", 7: "Apple Vision"][$0] }
+                return names.isEmpty ? ["iPhone", "iPad"] : names
+            }(),
             downloadSizeBytes: int64(build, ["fileSize", "downloadSize"]),
             installedSizeBytes: int64(build, ["fileSizeUncompressed", "installedSize"]),
             minimumOSVersion: string(build, ["minimumOsVersion", "minimumOSVersion"]),
             releaseDate: date(build, ["releaseDate", "lastModified"]),
-            publicTestingURL: string(detail, ["shareUrl", "publicUrl"]).flatMap(URL.init(string:)),
-            privacyPolicyURL: (string(build, ["privacyPolicyUrl"]) ?? string(detail, ["privacyPolicyUrl"]))
+            publicTestingURL: (string(detail, ["shareUrl", "publicUrl", "publicTestingUrl", "joinUrl"]) ?? string(catalog, ["shareUrl", "publicUrl"])).flatMap(URL.init(string:)),
+            privacyPolicyURL: (string(build, ["privacyPolicyUrl", "privacyPolicyURL"])
+                ?? string(detail, ["privacyPolicyUrl", "privacyPolicyURL"])
+                ?? string(framework, ["privacyPolicyUrl"]))
                 .flatMap(URL.init(string:))
         )
     }
