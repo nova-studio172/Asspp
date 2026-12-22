@@ -2,9 +2,13 @@
 //  AnisetteServersView.swift
 //  Asspp
 //
-//  SideStore-aligned Anisette server picker: vertically scrollable
-//  list, tap to switch, no speed/latency probing, fixed bottom
-//  action area. Styling follows the existing grouped Form lists.
+//  SideStore-aligned Anisette settings: an "On-Device Anisette"
+//  toggle at the top (default ON = device proof generated on this
+//  device, the current store sign-in pipeline). While it is ON the
+//  remote server list below is covered by a grey mask and cannot
+//  be scrolled or changed. Turning it OFF removes the mask and
+//  the selected remote server becomes the Anisette source for
+//  GrandSlam-style headers.
 //
 
 import SwiftUI
@@ -17,13 +21,6 @@ struct AnisetteServersView: View {
 
     var body: some View {
         Form {
-            Section {
-                Label("Not Yet Enabled", systemImage: "info.circle")
-                    .foregroundStyle(.orange)
-                Text("Anisette is not used for sign-in yet. Store sign-in currently runs on-device; this server list is kept for a future update and selecting a server has no effect for now.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-            }
             if let errorMessage = store.errorMessage {
                 Section {
                     Text(errorMessage)
@@ -50,7 +47,7 @@ struct AnisetteServersView: View {
             } header: {
                 Text("Anisette Servers")
             } footer: {
-                Text("Tap a server to save it as your selection for when Anisette is enabled. Servers are not tested for speed or latency.")
+                Text("Tap a server to use it as the remote Anisette source. Servers are not tested for speed or latency.")
             }
 
             Section {
@@ -67,7 +64,21 @@ struct AnisetteServersView: View {
             }
         }
         .formStyle(.grouped)
+        // Grey mask over everything below the toggle while
+        // On-Device Anisette is ON: no scrolling, no selecting.
+        .disabled(store.onDeviceAnisette)
+        .scrollDisabled(store.onDeviceAnisette)
+        .overlay {
+            if store.onDeviceAnisette {
+                Color.gray.opacity(0.35)
+                    .ignoresSafeArea(edges: .horizontal)
+                    .contentShape(Rectangle())
+            }
+        }
         .navigationTitle("Anisette Servers")
+        .safeAreaInset(edge: .top) {
+            onDeviceToggle
+        }
         .safeAreaInset(edge: .bottom) {
             bottomActionArea
         }
@@ -90,8 +101,28 @@ struct AnisetteServersView: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("This deletes the cached adi.pb provisioning data. It does not affect your current store sign-in.")
+            Text("This deletes the cached adi.pb provisioning data. The next remote Anisette request will provision a fresh identity.")
         }
+    }
+
+    /// Pinned above the masked list so it stays tappable.
+    private var onDeviceToggle: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Toggle("On-Device Anisette", isOn: $store.onDeviceAnisette)
+                .font(.headline)
+            Group {
+                if store.onDeviceAnisette {
+                    Text("Anisette data is generated on this device. This is the sign-in method Asspp currently uses.")
+                } else {
+                    Text("Anisette data comes from the remote server selected below. Remote Anisette cannot replace the on-device proof App Store sign-in requires, so signing in to a new account needs On-Device Anisette.")
+                }
+            }
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+        }
+        .padding(.horizontal)
+        .padding(.vertical, 10)
+        .background(.bar)
     }
 
     private func serverRow(_ server: AnisetteServer) -> some View {
@@ -125,6 +156,7 @@ struct AnisetteServersView: View {
     }
 
     /// Fixed bottom operation area: source URL, Back, Refresh, Reset.
+    /// Everything except Back is masked while On-Device is ON.
     private var bottomActionArea: some View {
         VStack(spacing: 10) {
             TextField("Server List URL", text: $store.sourceURLString)
@@ -138,6 +170,7 @@ struct AnisetteServersView: View {
                     .textInputAutocapitalization(.never)
                     .keyboardType(.URL)
                 #endif
+                .modifier(RemoteMasked(enabled: store.onDeviceAnisette))
 
             HStack(spacing: 10) {
                 Button("Back") {
@@ -146,22 +179,25 @@ struct AnisetteServersView: View {
                 }
                 .buttonStyle(.bordered)
 
-                Button {
-                    Task { await store.refresh() }
-                } label: {
-                    if store.isLoading {
-                        ProgressView()
-                    } else {
-                        Text("Refresh Servers")
+                HStack(spacing: 10) {
+                    Button {
+                        Task { await store.refresh() }
+                    } label: {
+                        if store.isLoading {
+                            ProgressView()
+                        } else {
+                            Text("Refresh Servers")
+                        }
                     }
-                }
-                .buttonStyle(.borderedProminent)
-                .disabled(store.isLoading)
+                    .buttonStyle(.borderedProminent)
+                    .disabled(store.isLoading)
 
-                Button("Reset adi.pb", role: .destructive) {
-                    showResetConfirmation = true
+                    Button("Reset adi.pb", role: .destructive) {
+                        showResetConfirmation = true
+                    }
+                    .buttonStyle(.bordered)
                 }
-                .buttonStyle(.bordered)
+                .modifier(RemoteMasked(enabled: store.onDeviceAnisette))
             }
             .frame(maxWidth: .infinity)
         }
@@ -169,5 +205,23 @@ struct AnisetteServersView: View {
         .padding(.top, 10)
         .padding(.bottom, 6)
         .background(.bar)
+    }
+}
+
+/// Grey overlay + disabled state for remote-Anisette controls
+/// while On-Device Anisette is ON.
+private struct RemoteMasked: ViewModifier {
+    let enabled: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .disabled(enabled)
+            .overlay {
+                if enabled {
+                    Color.gray.opacity(0.35)
+                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                        .contentShape(Rectangle())
+                }
+            }
     }
 }

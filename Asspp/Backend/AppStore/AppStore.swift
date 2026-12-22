@@ -169,8 +169,9 @@ class AppStore {
         let defaults = UserDefaults.standard
         for key in [
             "HomeSelectedAccountID", "HomeSegment",
-            "AnisetteSourceURL", "AnisetteSelectedAddress",
-            "AnisetteLocalFallbackAddress",
+            "AnisetteOnDevice", "AnisetteSourceURL",
+            "AnisetteSelectedAddress", "AnisetteLocalFallbackAddress",
+            "AnisetteProvisionedServer",
             "searchKey", "searchRegion", "searchResults",
             "DemoMode", "tf.hardware20",
         ] {

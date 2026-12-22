@@ -21,12 +21,15 @@ enum StoreCoreError: LocalizedError {
     case unavailableOnThisPlatform
     case twoFactorRequired
     case notSignedIn
+    case remoteAnisetteCannotSignIn
     case message(String)
 
     var errorDescription: String? {
         switch self {
         case .unavailableOnThisPlatform:
             String(localized: "Store sign-in is only available in the iOS build.")
+        case .remoteAnisetteCannotSignIn:
+            String(localized: "On-Device Anisette is off. A remote Anisette server cannot replace the on-device proof App Store sign-in requires. Turn On-Device Anisette on in Settings > Anisette Servers, then sign in again.")
         case .twoFactorRequired:
             String(localized: "Two-factor authentication code required.")
         case .notSignedIn:
@@ -104,6 +107,13 @@ final class StoreCoreService: StoreSessionProvider, @unchecked Sendable {
     /// pending SAP handshake). First login downloads Apple signing
     /// components (~35 MB) into the app cache.
     func login(email: String, password: String, authCode: String?) async throws -> FfiAccountInfo {
+        // Store sign-in needs the on-device Store ADI proof; a
+        // remote Anisette server's GrandSlam headers cannot stand
+        // in for it (that mismatch was the old HTTP 204). Refuse
+        // clearly instead of failing obscurely at Apple.
+        guard AnisetteStore.isOnDeviceEnabled() else {
+            throw StoreCoreError.remoteAnisetteCannotSignIn
+        }
         logger.info("store login started")
         let core = try requireCore()
         do {

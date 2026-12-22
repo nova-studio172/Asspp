@@ -15,10 +15,33 @@ import Observation
 final class AnisetteStore {
     static let defaultSourceURLString = "https://servers.sidestore.io/servers.json"
 
-    private enum DefaultsKey {
+    enum DefaultsKey {
+        static let onDevice = "AnisetteOnDevice"
         static let sourceURL = "AnisetteSourceURL"
         static let selectedAddress = "AnisetteSelectedAddress"
         static let localFallbackAddress = "AnisetteLocalFallbackAddress"
+        static let provisionedServer = "AnisetteProvisionedServer"
+    }
+
+    /// Whether On-Device Anisette is enabled. Default ON: store
+    /// sign-in generates its device proof on this device (the
+    /// ipatool-rs local pipeline), matching SideStore's toggle.
+    /// OFF means the selected remote server is the Anisette source
+    /// for GrandSlam-style headers.
+    static func isOnDeviceEnabled(defaults: UserDefaults = .standard) -> Bool {
+        defaults.object(forKey: DefaultsKey.onDevice) as? Bool ?? true
+    }
+
+    /// Address of the remote server that is in effect when
+    /// On-Device Anisette is OFF: the local/LAN fallback when set,
+    /// otherwise the selected list entry.
+    static func effectiveRemoteAddress(defaults: UserDefaults = .standard) -> String? {
+        let fallback = defaults.string(forKey: DefaultsKey.localFallbackAddress)?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if !fallback.isEmpty { return fallback }
+        let selected = defaults.string(forKey: DefaultsKey.selectedAddress)?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return selected.isEmpty ? nil : selected
     }
 
     private let defaults: UserDefaults
@@ -28,6 +51,11 @@ final class AnisetteStore {
     var servers: [AnisetteServer] = []
     var isLoading = false
     var errorMessage: String?
+
+    /// On-Device Anisette toggle, persisted; defaults to ON.
+    var onDeviceAnisette: Bool {
+        didSet { defaults.set(onDeviceAnisette, forKey: DefaultsKey.onDevice) }
+    }
 
     var sourceURLString: String {
         didSet { defaults.set(sourceURLString, forKey: DefaultsKey.sourceURL) }
@@ -56,6 +84,7 @@ final class AnisetteStore {
         self.defaults = defaults
         self.session = session
         self.adiPBStore = adiPBStore
+        onDeviceAnisette = Self.isOnDeviceEnabled(defaults: defaults)
         sourceURLString = defaults.string(forKey: DefaultsKey.sourceURL)
             ?? Self.defaultSourceURLString
         selectedAddress = defaults.string(forKey: DefaultsKey.selectedAddress)
@@ -110,6 +139,7 @@ final class AnisetteStore {
     func resetAdiPB() {
         do {
             try adiPBStore.reset()
+            defaults.removeObject(forKey: DefaultsKey.provisionedServer)
             errorMessage = nil
         } catch {
             errorMessage = error.localizedDescription

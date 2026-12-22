@@ -135,6 +135,11 @@ struct AdiPBStore: Sendable {
         return try Data(contentsOf: adiPBURL)
     }
 
+    func loadIdentifier() throws -> Data? {
+        guard FileManager.default.fileExists(atPath: identifierURL.path) else { return nil }
+        return try Data(contentsOf: identifierURL)
+    }
+
     func save(adiPB: Data, identifier: Data) throws {
         try FileManager.default.createDirectory(
             at: directory,
