@@ -20,6 +20,8 @@ import Foundation
 enum StoreCoreError: LocalizedError {
     case unavailableOnThisPlatform
     case twoFactorRequired
+    case invalidCredentials
+    case termsRequired
     case notSignedIn
     case remoteAnisetteCannotSignIn
     case message(String)
@@ -32,6 +34,10 @@ enum StoreCoreError: LocalizedError {
             String(localized: "On-Device Anisette is off. A remote Anisette server cannot replace the on-device proof App Store sign-in requires. Turn On-Device Anisette on in Settings > Anisette Servers, then sign in again.")
         case .twoFactorRequired:
             String(localized: "Two-factor authentication code required.")
+        case .invalidCredentials:
+            String(localized: "Incorrect Apple ID or password.")
+        case .termsRequired:
+            String(localized: "Apple requires accepting the updated App Store terms for this account. Accept them in the App Store, then try again.")
         case .notSignedIn:
             String(localized: "Not signed in to an Apple ID account.")
         case let .message(text):
@@ -97,7 +103,7 @@ final class StoreCoreService: StoreSessionProvider, @unchecked Sendable {
             core = created
             return created
         } catch {
-            throw StoreCoreError.message(Self.friendlyMessage(for: error))
+            throw Self.mapError(error)
         }
     }
 
@@ -124,9 +130,35 @@ final class StoreCoreService: StoreSessionProvider, @unchecked Sendable {
             )
         } catch FfiError.AuthCodeRequired {
             throw StoreCoreError.twoFactorRequired
+        } catch FfiError.InvalidCredentials {
+            throw StoreCoreError.invalidCredentials
         } catch {
-            throw StoreCoreError.message(Self.friendlyMessage(for: error))
+            throw Self.mapError(error)
         }
+    }
+
+    /// Maps an FFI error to a typed StoreCoreError so callers can
+    /// react (re-login on expiry, terms alert, 2FA sheet) instead
+    /// of string-matching friendly text.
+    static func mapError(_ error: Error) -> StoreCoreError {
+        if let storeError = error as? StoreCoreError { return storeError }
+        if let ffi = error as? FfiError {
+            switch ffi {
+            case .AuthCodeRequired:
+                return .twoFactorRequired
+            case .InvalidCredentials:
+                return .invalidCredentials
+            case .NotAuthenticated:
+                return .notSignedIn
+            case let .Network(message), let .Store(message), let .Io(message):
+                if message.localizedCaseInsensitiveContains("terms") {
+                    return .termsRequired
+                }
+            default:
+                break
+            }
+        }
+        return .message(friendlyMessage(for: error))
     }
 
 
@@ -183,7 +215,7 @@ final class StoreCoreService: StoreSessionProvider, @unchecked Sendable {
         do {
             return try requireCore().switchAccount(accountId: id)
         } catch {
-            throw StoreCoreError.message(Self.friendlyMessage(for: error))
+            throw Self.mapError(error)
         }
     }
 
@@ -228,18 +260,83 @@ final class StoreCoreService: StoreSessionProvider, @unchecked Sendable {
         try await relogin(for: account)
     }
 
+    /// In-flight re-logins by email, so concurrent restores
+    /// (Home + TestFlight + a download) share one attempt — and
+    /// one 2FA sheet — instead of racing the pending handshake.
+    private var reloginTasks: [String: Task<Void, Error>] = [:]
+
     /// Token rotation: silent re-login with the Keychain credential,
     /// then re-bridge fresh token/cookies back into the Keychain
-    /// account so nothing keeps stale session material.
+    /// account so nothing keeps stale session material. When Apple
+    /// demands a two-factor code (typical after reinstall, when
+    /// the core store was wiped), the global 2FA sheet is presented
+    /// and the login retried with the entered code; a rejected
+    /// code re-prompts with an explanation instead of dead-ending
+    /// in a banner with nowhere to type.
     func relogin(for account: AppStore.UserAccount) async throws {
+        let email = account.account.email
+        lock.lock()
+        if let existing = reloginTasks[email] {
+            lock.unlock()
+            return try await existing.value
+        }
+        let task = Task { try await self.performRelogin(for: account) }
+        reloginTasks[email] = task
+        lock.unlock()
+        defer {
+            lock.lock()
+            reloginTasks[email] = nil
+            lock.unlock()
+        }
+        try await task.value
+    }
+
+    private func performRelogin(for account: AppStore.UserAccount) async throws {
         guard !account.account.password.isEmpty else {
             throw StoreCoreError.notSignedIn
         }
-        let info = try await login(
-            email: account.account.email,
-            password: account.account.password,
-            authCode: nil
-        )
+        var authCode: String?
+        var promptError: String?
+        var attempts = 0
+        let info: FfiAccountInfo
+        while true {
+            do {
+                info = try await login(
+                    email: account.account.email,
+                    password: account.account.password,
+                    authCode: authCode
+                )
+                break
+            } catch StoreCoreError.twoFactorRequired {
+                // First challenge, or the submitted code was
+                // rejected/expired and Apple wants a fresh one.
+                attempts += 1
+                guard attempts <= 5,
+                      let entered = await UserActionCenter.shared.requestTwoFactorCode(
+                          email: account.account.email,
+                          errorMessage: promptError
+                      )
+                else {
+                    throw StoreCoreError.message(String(localized: "Two-factor authentication was cancelled. Pull to refresh to try again."))
+                }
+                authCode = entered
+                promptError = String(localized: "That code was not accepted. Enter the latest 6-digit code and try again.")
+            } catch StoreCoreError.invalidCredentials where authCode != nil {
+                // Wrong code can surface as invalid credentials
+                // rather than a fresh challenge; re-prompt instead
+                // of blaming the (Keychain-verified) password.
+                attempts += 1
+                guard attempts <= 5,
+                      let entered = await UserActionCenter.shared.requestTwoFactorCode(
+                          email: account.account.email,
+                          errorMessage: String(localized: "That code was not accepted. Enter the latest 6-digit code and try again.")
+                      )
+                else {
+                    throw StoreCoreError.message(String(localized: "Two-factor authentication was cancelled. Pull to refresh to try again."))
+                }
+                authCode = entered
+            }
+        }
         if let session = try? await storeSession(accountID: info.id) {
             let bridged = ApplePackage.Account(
                 email: session.email,
@@ -257,6 +354,12 @@ final class StoreCoreService: StoreSessionProvider, @unchecked Sendable {
                 _ = try? AppStore.this.save(email: session.email, account: bridged)
             }
         }
+        // Surfaces stuck on a stale error / empty list (e.g. Home
+        // after a cancelled-then-completed 2FA from Downloads)
+        // reload now that the session is back.
+        await MainActor.run {
+            NotificationCenter.default.post(name: .storeSessionRestored, object: nil)
+        }
     }
 
     /// Runs `body`; on an expired core session (NotAuthenticated)
@@ -270,14 +373,11 @@ final class StoreCoreService: StoreSessionProvider, @unchecked Sendable {
         try await restoreSession(for: account)
         do {
             return try await body()
-        } catch let error as StoreCoreError {
-            if case .message(let text) = error,
-               text == StoreCoreError.notSignedIn.localizedDescription
-            {
-                try await relogin(for: account)
-                return try await body()
-            }
-            throw error
+        } catch StoreCoreError.notSignedIn {
+            // Session expired mid-flight: rotate (2FA sheet if
+            // Apple asks) and retry once instead of dead-ending.
+            try await relogin(for: account)
+            return try await body()
         }
     }
 
@@ -301,7 +401,7 @@ final class StoreCoreService: StoreSessionProvider, @unchecked Sendable {
                 )
                 return list.versions
             } catch {
-                throw StoreCoreError.message(Self.friendlyMessage(for: error))
+                throw Self.mapError(error)
             }
         }
     }
@@ -315,7 +415,7 @@ final class StoreCoreService: StoreSessionProvider, @unchecked Sendable {
                 appId: appID, externalVersionId: externalVersionID, platform: .iphone
             )
         } catch {
-            throw StoreCoreError.message(Self.friendlyMessage(for: error))
+            throw Self.mapError(error)
         }
     }
 
@@ -336,7 +436,7 @@ final class StoreCoreService: StoreSessionProvider, @unchecked Sendable {
                 guid: session.guid
             )
         } catch {
-            throw StoreCoreError.message(Self.friendlyMessage(for: error))
+            throw Self.mapError(error)
         }
     }
 
@@ -344,7 +444,7 @@ final class StoreCoreService: StoreSessionProvider, @unchecked Sendable {
         do {
             return try await requireCore().listPurchasedApps()
         } catch {
-            throw StoreCoreError.message(Self.friendlyMessage(for: error))
+            throw Self.mapError(error)
         }
     }
 
@@ -359,7 +459,7 @@ final class StoreCoreService: StoreSessionProvider, @unchecked Sendable {
         do {
             try await requireCore().purchaseLicense(appId: appID, platform: .iphone)
         } catch {
-            throw StoreCoreError.message(Self.friendlyMessage(for: error))
+            throw Self.mapError(error)
         }
     }
 
@@ -384,7 +484,7 @@ final class StoreCoreService: StoreSessionProvider, @unchecked Sendable {
             )
             return URL(fileURLWithPath: result.filePath)
         } catch {
-            throw StoreCoreError.message(Self.friendlyMessage(for: error))
+            throw Self.mapError(error)
         }
     }
 }

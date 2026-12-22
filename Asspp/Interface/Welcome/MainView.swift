@@ -47,6 +47,7 @@ struct MainView: View {
             }
             // Expose the selection so menu commands (⌘F, ⌘,) can drive it.
             .focusedSceneValue(\.sidebarSelection, $selection)
+            .userActionPresenter()
         }
 
         @ViewBuilder
@@ -192,6 +193,7 @@ struct MainView: View {
                 SettingView()
                     .tabItem { Label("Settings", systemImage: "gear") }
             }
+            .userActionPresenter()
         }
     }
 
@@ -210,6 +212,7 @@ struct MainView: View {
                     .badge(dvm.runningTaskCount)
                 Tab("Settings", systemImage: "gear") { SettingView() }
             }
+            .userActionPresenter()
             .neverMinimizeTab()
             .activateSearchWhenSearchTabSelected()
             .sidebarAdaptableTabView()

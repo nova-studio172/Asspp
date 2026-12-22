@@ -57,6 +57,13 @@ struct HomeView: View {
             .onChange(of: store.segment) { _, _ in
                 Task { await store.reload(account: account) }
             }
+            .onReceive(NotificationCenter.default.publisher(for: .storeSessionRestored)) { _ in
+                // A 2FA sheet completed from another tab: clear the
+                // stale error/empty list without waiting for a pull.
+                if store.errorMessage != nil || currentListIsEmpty {
+                    Task { await store.reload(account: account) }
+                }
+            }
         }
         .demoModeEnvironment(appStore)
     }
@@ -135,6 +142,9 @@ struct HomeView: View {
             Section {
                 Text(errorMessage)
                     .foregroundStyle(.red)
+                Button("Retry") {
+                    Task { await store.reload(account: account) }
+                }
             }
         }
 

@@ -117,18 +117,33 @@ final class DownloadCoordinator {
             do {
                 let core = StoreCoreService.shared
                 try await core.restoreSession(for: account)
-                let fileURL = try await core.downloadIPA(
-                    appID: package.software.id,
-                    bundleID: bundleID,
-                    name: package.software.name,
-                    artworkURL: package.software.artworkUrl.isEmpty ? nil : package.software.artworkUrl,
-                    externalVersionID: package.externalVersionID,
-                    cancelToken: cancelToken
-                ) { fraction in
-                    Task { @MainActor in
-                        self.progressByBundleID[bundleID] = fraction
-                        Downloads.this.updateExternalDownload(manifest, percent: fraction)
+                let download: () async throws -> URL = {
+                    try await core.downloadIPA(
+                        appID: package.software.id,
+                        bundleID: bundleID,
+                        name: package.software.name,
+                        artworkURL: package.software.artworkUrl.isEmpty ? nil : package.software.artworkUrl,
+                        externalVersionID: package.externalVersionID,
+                        cancelToken: cancelToken
+                    ) { fraction in
+                        Task { @MainActor in
+                            self.progressByBundleID[bundleID] = fraction
+                            Downloads.this.updateExternalDownload(manifest, percent: fraction)
+                        }
                     }
+                }
+                let fileURL: URL
+                do {
+                    fileURL = try await download()
+                } catch StoreCoreError.notSignedIn {
+                    // Session expired mid-download: rotate once
+                    // (global 2FA sheet if Apple asks) and retry
+                    // instead of failing the manifest outright.
+                    try await core.relogin(for: account)
+                    fileURL = try await download()
+                } catch StoreCoreError.termsRequired {
+                    UserActionCenter.shared.presentTermsRequired()
+                    throw StoreCoreError.termsRequired
                 }
                 try Downloads.this.finishExternalDownload(manifest, ipaAt: fileURL)
             } catch {
@@ -167,7 +182,16 @@ final class DownloadCoordinator {
         #if os(iOS) && !targetEnvironment(simulator)
         let core = StoreCoreService.shared
         try await core.restoreSession(for: account)
-        try await core.purchaseLicense(appID: package.software.id)
+        do {
+            try await core.purchaseLicense(appID: package.software.id)
+        } catch StoreCoreError.notSignedIn {
+            try await core.relogin(for: account)
+            try await core.purchaseLicense(appID: package.software.id)
+        } catch StoreCoreError.termsRequired {
+            // Actionable alert (Open App Store), not inert text.
+            UserActionCenter.shared.presentTermsRequired()
+            throw StoreCoreError.termsRequired
+        }
         #else
         throw StoreCoreError.unavailableOnThisPlatform
         #endif
