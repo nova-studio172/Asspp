@@ -30,7 +30,12 @@ import Foundation
 /// strict ten-cookie whitelist and Mac-identity headers in
 /// `StoreContextBuilder`, and the 2FA relays below (kept for a
 /// future interactive re-login surface; the current bridge reuses
-/// the Keychain credential through the Rust core instead).
+/// the Keychain credential through the Rust core instead). The Mac
+/// PET store exchange itself also lives in the Rust core
+/// (`StoreCoreService.macStoreExchange`, driven by `TFService`
+/// when the jar lacks the Mac cookies or TestFlight rejects it);
+/// its returned jar merges into the context built here with the
+/// full ten-cookie whitelist enforced.
 ///
 /// Nothing here logs a cookie, token, or session id value.
 public enum TFLogin {
@@ -165,6 +170,7 @@ public enum TFLogin {
                                cookies: [String: String],
                                amdm: String?,
                                storeFront: String?,
+                               requireMacCookies: Bool = false,
                                log: @escaping @Sendable (String) -> Void) throws -> TFContext {
         try TFInvariants.check(log: log)
         guard !dsid.isEmpty else {
@@ -175,8 +181,9 @@ public enum TFLogin {
         TFStoreCapture.amdm = amdm
         TFStoreCapture.storeFront = storeFront
         TFStoreCapture.cookies = cookies
-        let context = try StoreContextBuilder.contextFromCookies(dsid: dsid,
-                                                                 macHeaders: [:], log: log)
+        let context = try StoreContextBuilder.contextFromCookies(
+            dsid: dsid, macHeaders: [:],
+            requireMacCookies: requireMacCookies, log: log)
         // iPadn's cookies reached the shared jar from the store
         // exchange itself, and TFNet's shared-cookie sessions rely
         // on that. Asspp's exported jar never touched URLSession,

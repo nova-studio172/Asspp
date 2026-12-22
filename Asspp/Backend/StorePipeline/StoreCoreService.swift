@@ -365,6 +365,104 @@ final class StoreCoreService: StoreSessionProvider, @unchecked Sendable {
         }
     }
 
+    /// In-flight Mac store exchanges by email, shared like
+    /// `reloginTasks` so concurrent TestFlight loads run one
+    /// exchange — and show one 2FA sheet — not several.
+    private var macExchangeTasks: [String: Task<StoreSession, Error>] = [:]
+
+    /// Mac PET store exchange for TestFlight: re-authenticates
+    /// with the Keychain credential under a Mac identity in the
+    /// Rust core (`mac_store_exchange` FFI) so the returned jar
+    /// carries the Mac cookies (`mt-tkn-`, `mz_at0-`,
+    /// `mz_at_mau-`) a Configurator-flavor login never produces
+    /// and without which TestFlight rejects the session. A 2FA
+    /// challenge presents the global sheet and retries with the
+    /// entered code (the core caches the pending handshake, as in
+    /// `login`); a rejected code re-prompts. Errors name the
+    /// stage (Mac store exchange / two-factor) so the UI banner
+    /// says where it stopped.
+    func macStoreExchange(for account: AppStore.UserAccount) async throws -> StoreSession {
+        let email = account.account.email
+        lock.lock()
+        if let existing = macExchangeTasks[email] {
+            lock.unlock()
+            return try await existing.value
+        }
+        let task = Task { try await self.performMacStoreExchange(for: account) }
+        macExchangeTasks[email] = task
+        lock.unlock()
+        defer {
+            lock.lock()
+            macExchangeTasks[email] = nil
+            lock.unlock()
+        }
+        return try await task.value
+    }
+
+    private func performMacStoreExchange(for account: AppStore.UserAccount) async throws -> StoreSession {
+        guard !account.account.password.isEmpty else {
+            throw StoreCoreError.message(String(localized: "Mac store exchange needs the saved password for this account. Sign in again in Accounts, then retry TestFlight."))
+        }
+        logger.info("mac store exchange started")
+        let core = try requireCore()
+        var authCode: String?
+        var promptError: String?
+        var attempts = 0
+        while true {
+            do {
+                // Like `exportStoreSession`, this FFI entry point
+                // exists only in the CI-regenerated bindings (the
+                // vendored ipatool_ffi.swift lags the patched Rust
+                // core); the call follows the same pattern.
+                let session = try await core.macStoreExchange(
+                    email: account.account.email,
+                    password: account.account.password,
+                    authCode: (authCode?.isEmpty == true) ? nil : authCode
+                )
+                logger.info("mac store exchange completed")
+                return Self.storeSession(from: session)
+            } catch FfiError.AuthCodeRequired {
+                attempts += 1
+                authCode = try await macExchangeTwoFactorCode(
+                    email: account.account.email, attempt: attempts,
+                    errorMessage: promptError)
+                promptError = String(localized: "That code was not accepted. Enter the latest 6-digit code and try again.")
+            } catch FfiError.InvalidCredentials where authCode != nil {
+                // Wrong code can surface as invalid credentials
+                // rather than a fresh challenge; re-prompt instead
+                // of blaming the (Keychain-verified) password.
+                attempts += 1
+                authCode = try await macExchangeTwoFactorCode(
+                    email: account.account.email, attempt: attempts,
+                    errorMessage: String(localized: "That code was not accepted. Enter the latest 6-digit code and try again."))
+            } catch FfiError.InvalidCredentials {
+                throw StoreCoreError.message(String(localized: "Mac store exchange failed: incorrect Apple ID or password. Sign in again in Accounts, then retry TestFlight."))
+            } catch {
+                let mapped = Self.mapError(error)
+                if case .termsRequired = mapped { throw mapped }
+                throw StoreCoreError.message(String(
+                    format: String(localized: "Mac store exchange failed: %@"),
+                    mapped.localizedDescription))
+            }
+        }
+    }
+
+    /// One two-factor prompt for the Mac store exchange: at most
+    /// five codes, cancel and exhaustion worded distinctly, both
+    /// naming the Mac store exchange / two-factor stage.
+    private func macExchangeTwoFactorCode(email: String, attempt: Int,
+                                          errorMessage: String?) async throws -> String {
+        guard attempt <= 5 else {
+            throw StoreCoreError.message(String(localized: "Mac store exchange failed during two-factor authentication: too many incorrect codes. Pull to refresh to try again."))
+        }
+        guard let entered = await UserActionCenter.shared.requestTwoFactorCode(
+            email: email, errorMessage: errorMessage)
+        else {
+            throw StoreCoreError.message(String(localized: "Mac store exchange was cancelled during two-factor authentication. Pull to refresh to try again."))
+        }
+        return entered
+    }
+
     /// Runs `body`; on an expired core session (NotAuthenticated)
     /// rotates the token once via silent re-login and retries.
     /// Only when rotation itself fails does the user see an error
@@ -426,21 +524,27 @@ final class StoreCoreService: StoreSessionProvider, @unchecked Sendable {
         let core = try requireCore()
         do {
             let session = try await core.exportStoreSession(accountId: accountID)
-            return StoreSession(
-                email: session.email,
-                name: session.name,
-                directoryServicesID: session.directoryServicesId,
-                storeFront: session.storeFront,
-                pod: session.pod,
-                passwordToken: session.passwordToken,
-                cookiesJSON: session.cookiesJson,
-                amd: session.amd,
-                amdM: session.amdM,
-                guid: session.guid
-            )
+            return Self.storeSession(from: session)
         } catch {
             throw Self.mapError(error)
         }
+    }
+
+    /// Maps the FFI session record (exported or Mac-exchanged;
+    /// both return `FfiStoreSession`) to the Swift session type.
+    private static func storeSession(from session: FfiStoreSession) -> StoreSession {
+        StoreSession(
+            email: session.email,
+            name: session.name,
+            directoryServicesID: session.directoryServicesId,
+            storeFront: session.storeFront,
+            pod: session.pod,
+            passwordToken: session.passwordToken,
+            cookiesJSON: session.cookiesJson,
+            amd: session.amd,
+            amdM: session.amdM,
+            guid: session.guid
+        )
     }
 
     func purchasedApps() async throws -> [FfiPurchasedApp] {
@@ -507,6 +611,10 @@ final class StoreCoreService: StoreSessionProvider, @unchecked Sendable {
     }
 
     func storeSession(accountID: String?) async throws -> StoreSession {
+        throw StoreCoreError.unavailableOnThisPlatform
+    }
+
+    func macStoreExchange(for account: AppStore.UserAccount) async throws -> StoreSession {
         throw StoreCoreError.unavailableOnThisPlatform
     }
 }

@@ -39,29 +39,157 @@ struct TestFlightKitService: TestFlightService {
 
     // MARK: - Session
 
+    /// One Mac store exchange per authenticate flow, however the
+    /// retries nest (invariant rotation included).
+    private final class ExchangeGate {
+        var attempted = false
+    }
+
+    /// The exported store session plus the merged cookie jar,
+    /// before any TestFlight context is built from it.
+    private struct Prepared {
+        var store: StoreSession
+        var dsid: String
+        var cookies: [String: String]
+    }
+
     private func authenticate(account: AppStore.UserAccount) async throws -> Authenticated {
         #if os(iOS) && !targetEnvironment(simulator)
         try await StoreCoreService.shared.restoreSession(for: account)
         #endif
+        let gate = ExchangeGate()
         do {
-            return try await authenticateOnce(account: account)
+            return try await authenticateFlow(account: account, gate: gate)
         } catch let error as TFError {
             // Incomplete session material right after sign-in is
             // usually a stale snapshot or a jar exported before the
             // fresh login settled. Invalidate the snapshot, rotate
             // once (2FA sheet if Apple asks), re-export, retry —
             // instead of telling a just-signed-in user to sign in.
-            guard case .invariant = error else { throw error }
+            // A strict-whitelist invariant after the Mac exchange
+            // is not this: rotating would only re-export the same
+            // Configurator jar, so it surfaces as-is.
+            guard case .invariant = error, !gate.attempted else { throw error }
             Self.log("session incomplete, invalidating snapshot and rotating once")
             AccountScope.remove(dsid: account.account.directoryServicesIdentifier)
             #if os(iOS) && !targetEnvironment(simulator)
             try await StoreCoreService.shared.relogin(for: account)
             #endif
-            return try await authenticateOnce(account: account)
+            return try await authenticateFlow(account: account, gate: gate)
         }
     }
 
-    private func authenticateOnce(account: AppStore.UserAccount) async throws -> Authenticated {
+    /// TestFlight rejects a Configurator-flavor jar: it lacks the
+    /// Mac cookies (`mt-tkn-`, `mz_at0-`, `mz_at_mau-`) only a Mac
+    /// PET store exchange produces. So: jar already carrying them
+    /// tries TestFlight directly; missing Mac cookies — or a
+    /// session-rejected answer despite them (stale snapshot) —
+    /// runs the Mac store exchange once, merges its jar, and
+    /// retries TestFlight once under the full ten-cookie
+    /// whitelist. Before the exchange nothing hard-fails on the
+    /// Mac cookies' absence.
+    private func authenticateFlow(account: AppStore.UserAccount,
+                                  gate: ExchangeGate) async throws -> Authenticated {
+        let prepared = try await prepare(account: account)
+        let missingMac = StoreContextBuilder.missingMacCookies(
+            prepared.cookies, dsid: prepared.dsid)
+        guard missingMac.isEmpty else {
+            Self.log("session: missing Mac cookies "
+                + missingMac.joined(separator: ",")
+                + "; running Mac store exchange")
+            return try await exchangeAndRetry(
+                account: account, prepared: prepared, gate: gate)
+        }
+        do {
+            return try await attempt(prepared: prepared,
+                                     cookies: prepared.cookies,
+                                     amdm: prepared.store.amdM,
+                                     storeFront: prepared.store.storeFront,
+                                     requireMacCookies: false)
+        } catch let error as TFError where Self.isSessionRejected(error) {
+            Self.log("session: TestFlight rejected the jar despite Mac "
+                + "cookies; running Mac store exchange once")
+            return try await exchangeAndRetry(
+                account: account, prepared: prepared, gate: gate)
+        }
+    }
+
+    /// The session-rejected shape of a `TFAPI.authenticate`
+    /// failure. Other HTTP errors (429, 5xx) are not a jar problem
+    /// and must not trigger an exchange (and a possible 2FA sheet).
+    private static func isSessionRejected(_ error: TFError) -> Bool {
+        if case let .http(status, _, _) = error {
+            return status == 401 || status == 403
+        }
+        return false
+    }
+
+    private func exchangeAndRetry(account: AppStore.UserAccount,
+                                  prepared: Prepared,
+                                  gate: ExchangeGate) async throws -> Authenticated {
+        guard !gate.attempted else {
+            throw TFError.staged(String(localized: "TestFlight session was rejected and the Mac store exchange has already been tried. Pull to refresh to try again."))
+        }
+        gate.attempted = true
+        // Stage errors (Mac store exchange / two-factor) are
+        // already named by StoreCoreService; let them through.
+        let exchanged = try await StoreCoreService.shared.macStoreExchange(for: account)
+        if !exchanged.directoryServicesID.isEmpty,
+           exchanged.directoryServicesID != prepared.dsid
+        {
+            throw TFError.staged(String(localized: "Mac store exchange returned a different account. Sign in again in Accounts, then retry TestFlight."))
+        }
+        if !exchanged.email.isEmpty,
+           exchanged.email.caseInsensitiveCompare(account.account.email) != .orderedSame
+        {
+            throw TFError.staged(String(localized: "Mac store exchange returned a different account. Sign in again in Accounts, then retry TestFlight."))
+        }
+
+        // The exchanged jar wins on conflict; the prepared jar
+        // only fills names the exchange did not return.
+        var merged = prepared.cookies
+        for cookie in StoreSessionCookies.parse(exchanged.cookiesJSON)
+        where !cookie.value.isEmpty {
+            merged[cookie.name] = cookie.value
+        }
+        let missingMac = StoreContextBuilder.missingMacCookies(merged, dsid: prepared.dsid)
+        Self.log("mac exchange: dsid …\(prepared.dsid.suffix(4)) cookies \(merged.count) "
+            + "[\(merged.keys.sorted().joined(separator: ","))] "
+            + "missingMac [\(missingMac.joined(separator: ","))] "
+            + "amdM \(exchanged.amdM?.count ?? 0) chars front \(exchanged.storeFront)")
+
+        // Persist the merged jar under the full ten-cookie
+        // whitelist before retrying, so the next launch starts
+        // from the Mac jar — and an exchange that came back
+        // without the Mac cookies fails here, naming the stage,
+        // instead of snapshotting a jar TestFlight will reject.
+        do {
+            try AccountScope.store(dsid: prepared.dsid, wireCookies: merged,
+                                   requireMacCookies: true, log: Self.log)
+        } catch let error as TFError {
+            if case let .invariant(_, _, actual) = error {
+                let detail = actual.hasPrefix("缺少 ")
+                    ? String(actual.dropFirst(3)) : actual
+                throw TFError.staged(String(
+                    format: String(localized: "Mac store exchange finished but the session is still incomplete (missing %@). Pull to refresh to try again."),
+                    TFRedaction.clean(detail)))
+            }
+            throw error
+        }
+
+        do {
+            return try await attempt(
+                prepared: prepared, cookies: merged,
+                amdm: exchanged.amdM ?? prepared.store.amdM,
+                storeFront: exchanged.storeFront.isEmpty
+                    ? prepared.store.storeFront : exchanged.storeFront,
+                requireMacCookies: true)
+        } catch let error as TFError where Self.isSessionRejected(error) {
+            throw TFError.staged(String(localized: "TestFlight session was still rejected after the Mac store exchange. Pull to refresh to try again."))
+        }
+    }
+
+    private func prepare(account: AppStore.UserAccount) async throws -> Prepared {
         let store = try await StoreCoreService.shared.storeSession(accountID: nil)
         let dsid = store.directoryServicesID.isEmpty
             ? account.account.directoryServicesIdentifier
@@ -93,13 +221,23 @@ struct TestFlightKitService: TestFlightService {
         Self.log("session: dsid …\(dsid.suffix(4)) cookies \(cookies.count) "
             + "[\(cookies.keys.sorted().joined(separator: ","))] "
             + "amdM \(store.amdM?.count ?? 0) chars front \(store.storeFront)")
+        return Prepared(store: store, dsid: dsid, cookies: cookies)
+    }
 
+    /// Builds the context from `cookies` and authenticates with
+    /// TestFlight once. `requireMacCookies` is true only on the
+    /// post-exchange retry, where the full ten-cookie whitelist
+    /// applies.
+    private func attempt(prepared: Prepared, cookies: [String: String],
+                         amdm: String?, storeFront: String,
+                         requireMacCookies: Bool) async throws -> Authenticated {
         // Always build from the merged fresh jar; TFLogin.context
         // re-snapshots it, so the persisted jar tracks the latest
         // login instead of shadowing it.
         let context = try TFLogin.context(
-            dsid: dsid, cookies: cookies, amdm: store.amdM,
-            storeFront: store.storeFront.isEmpty ? nil : store.storeFront,
+            dsid: prepared.dsid, cookies: cookies, amdm: amdm,
+            storeFront: storeFront.isEmpty ? nil : storeFront,
+            requireMacCookies: requireMacCookies,
             log: Self.log)
         // On-Device Anisette OFF: the selected remote server is
         // the Anisette source, so its GrandSlam headers ride on

@@ -1,8 +1,8 @@
 diff --git a/crates/ipatool-core/src/client/mod.rs b/crates/ipatool-core/src/client/mod.rs
-index 04b76f4..65db99f 100644
+index 04b76f4..3fc3d21 100644
 --- a/crates/ipatool-core/src/client/mod.rs
 +++ b/crates/ipatool-core/src/client/mod.rs
-@@ -192,6 +192,26 @@ impl AppleClient {
+@@ -192,6 +192,53 @@ impl AppleClient {
          cookie_jar::save_cookie_store(&self.cookie_store, path)
      }
  
@@ -26,11 +26,38 @@ index 04b76f4..65db99f 100644
 +        serde_json::Value::Array(cookies).to_string()
 +    }
 +
++    /// Merges every unexpired cookie from `other`'s jar into this client's
++    /// live jar (Asspp patch, not upstream), preserving each cookie's
++    /// domain, path, and expiry. A cookie with the same domain/path/name
++    /// as an existing one replaces it; cookies only present here are kept.
++    pub fn merge_cookies_from(&self, other: &AppleClient) {
++        // Collect first and drop `other`'s lock before taking this jar's,
++        // so merging a jar into itself cannot deadlock.
++        let incoming: Vec<_> = {
++            let guard = other.cookie_store.lock().unwrap();
++            guard.iter_unexpired().cloned().collect()
++        };
++        let mut guard = self.cookie_store.lock().unwrap();
++        for cookie in incoming {
++            // `insert` validates the cookie against a request URL; the
++            // cookie's own domain (host-only host or suffix) always
++            // domain-matches itself. Cookies with no domain cannot be
++            // re-homed safely and are skipped.
++            let Some(domain) = cookie.domain.as_cow() else {
++                continue;
++            };
++            let Ok(url) = url::Url::parse(&format!("https://{domain}/")) else {
++                continue;
++            };
++            let _ = guard.insert(cookie, &url);
++        }
++    }
++
      pub fn adi_state_dir(&self) -> &Path {
          &self.adi_state_dir
      }
 diff --git a/crates/ipatool-ffi/src/lib.rs b/crates/ipatool-ffi/src/lib.rs
-index ec26c3c..1dc9d00 100644
+index ec26c3c..48303ef 100644
 --- a/crates/ipatool-ffi/src/lib.rs
 +++ b/crates/ipatool-ffi/src/lib.rs
 @@ -33,7 +33,8 @@ use records::{DownloadRegistry, now_unix};
@@ -43,10 +70,10 @@ index ec26c3c..1dc9d00 100644
      FfiVersionMetadata,
  };
  
-@@ -365,6 +366,38 @@ impl IpatoolCore {
+@@ -364,6 +365,249 @@ impl IpatoolCore {
+         Ok(self.current_account())
      }
  
-     /// Returns the persisted 12-hex-character device GUID bound to SAP/ADI requests.
 +    /// Exports the full store session (Asspp patch, not upstream) so the
 +    /// host app can drive TestFlight and legacy account bridging.
 +    pub async fn export_store_session(
@@ -79,9 +106,220 @@ index ec26c3c..1dc9d00 100644
 +        })
 +    }
 +
++    /// Mac store exchange (Asspp patch, not upstream): re-authenticates
++    /// against the legacy `MZFinance` endpoint instead of the bag's
++    /// native/fast endpoint. The native flow only sets Configurator
++    /// `fr`-family cookies; `MZFinance` additionally sets the Mac cookies
++    /// (`mt-tkn-<dsid>`, `mz_at0-<dsid>`, `mz_at_mau-<dsid>`) that
++    /// TestFlight requires.
++    ///
++    /// This never replaces the active account, its stored credentials, or
++    /// its password token. On success the exchange cookies are merged into
++    /// the matching stored account's live session jar (and persisted to
++    /// its cookie file); the returned session carries that account's
++    /// existing identity and password token, with the DSID and store
++    /// front from the exchange response. If no stored account matches,
++    /// nothing is persisted and the exchange response's own identity is
++    /// returned.
++    ///
++    /// Two-step 2FA mirrors `login`: call with `auth_code = None`; on
++    /// `FfiError::AuthCodeRequired` the pending SAP session and exchange
++    /// client are cached (same slot `login` uses, so do not interleave a
++    /// `login` 2FA flow), and the retry with `auth_code = Some(code)`
++    /// completes without repeating the SAP setup handshake.
++    pub async fn mac_store_exchange(
++        self: Arc<Self>,
++        email: String,
++        password: String,
++        auth_code: Option<String>,
++    ) -> Result<FfiStoreSession, FfiError> {
++        run_on_tokio(async move {
++            let clean_email = email.trim().to_string();
++            if clean_email.is_empty() || password.is_empty() {
++                return Err(FfiError::InvalidCredentials {
++                    message: "Apple ID email and password must not be empty".into(),
++                });
++            }
++            let clean_code = auth_code
++                .map(|c| c.trim().to_string())
++                .filter(|c| !c.is_empty());
++
++            // Reuse the cached SAP session and client from step 1 if
++            // submitting a 2FA code, exactly as `login` does.
++            let cached = match self.pending_sap.lock().unwrap().take() {
++                Some(session)
++                    if session.email.eq_ignore_ascii_case(&clean_email)
++                        && session.created_at.elapsed() < PENDING_SAP_TTL =>
++                {
++                    Some(session)
++                }
++                _ => None,
++            };
++
++            let (client, bag, signer) = match cached {
++                Some(s) => (s.client, s.bag, s.signer),
++                None => {
++                    // Seed the isolated exchange jar from the matching
++                    // account's persisted cookies so the exchange sees the
++                    // same session `login` would; the live session jar is
++                    // only touched after a successful exchange.
++                    let existing_cookie_path = self
++                        .account_store
++                        .list()
++                        .into_iter()
++                        .find(|m| m.email.eq_ignore_ascii_case(&clean_email))
++                        .map(|m| self.account_store.cookie_path_for(&m.id));
++                    let exchange_client = Arc::new(build_apple_client(
++                        &self.machine,
++                        existing_cookie_path.as_deref(),
++                        &self.cache_dir,
++                        &self.data_dir,
++                        &self.shared_amd,
++                    )?);
++                    let bag = api::bag::fetch_bag(&exchange_client).await?;
++                    exchange_client
++                        .set_amd_finish_url(bag.amd_finish_url.clone())
++                        .await;
++                    let signer = sap::new_default_signer(
++                        &exchange_client,
++                        &bag.sap,
++                        exchange_client.hardware_id(),
++                    )
++                    .await?;
++                    (exchange_client, bag, signer)
++                }
++            };
++
++            // The bag is still fetched for its SAP setup and AMD finish
++            // URL, but the credentials go to MZFinance, not to the bag's
++            // native/fast endpoint. `validate_auth_endpoint` (inside
++            // `api::auth::login`) accepts the buy host's MZFinance path,
++            // including pod redirects. Joining an absolute URL onto the
++            // bag endpoint avoids a `url` dependency in this crate.
++            let auth_url = bag
++                .auth_endpoint
++                .join("https://buy.itunes.apple.com/WebObjects/MZFinance.woa/wa/authenticate/")
++                .map_err(|e| FfiError::Internal {
++                    message: format!("invalid MZFinance auth URL: {e}"),
++                })?;
++
++            let auth_res = api::auth::login(
++                &client,
++                &clean_email,
++                &password,
++                clean_code.as_deref(),
++                &auth_url,
++                Some(&signer as &dyn ActionSigner),
++            )
++            .await;
++
++            match auth_res {
++                Ok(exchange) => {
++                    // Only merge into a stored account that is the same
++                    // Apple ID (email match and, when known, same DSID);
++                    // anything else would pollute that account's jar with
++                    // another identity's cookies.
++                    let meta = self.account_store.list().into_iter().find(|m| {
++                        m.email.eq_ignore_ascii_case(&clean_email)
++                            && (m.directory_services_id.is_empty()
++                                || m.directory_services_id == exchange.directory_services_id)
++                    });
++                    let stored = meta.as_ref().and_then(|m| {
++                        self.account_store.load_account(&m.id).ok().flatten()
++                    });
++
++                    let (cookies_json, session_client) = match &meta {
++                        Some(meta) => match self.ensure_session(&meta.id) {
++                            Ok((session, _stored)) => {
++                                session.client.merge_cookies_from(&client);
++                                let _ = session.client.save_cookies(&session.cookie_path);
++                                (
++                                    session.client.export_cookies_json(),
++                                    Arc::clone(&session.client),
++                                )
++                            }
++                            Err(_) => {
++                                // No live session could be prepared (e.g.
++                                // credential store locked): persist the
++                                // exchange jar to the account cookie file
++                                // so the Mac cookies survive, and return
++                                // the exchange jar itself.
++                                let cookie_path =
++                                    self.account_store.cookie_path_for(&meta.id);
++                                let _ = client.save_cookies(&cookie_path);
++                                (client.export_cookies_json(), Arc::clone(&client))
++                            }
++                        },
++                        None => (client.export_cookies_json(), Arc::clone(&client)),
++                    };
++
++                    let (amd, amd_m) = match session_client.amd_provider().await {
++                        Ok(provider) => match provider.headers() {
++                            Ok(Some(headers)) => (Some(headers.amd), Some(headers.amd_m)),
++                            _ => (None, None),
++                        },
++                        Err(_) => (None, None),
++                    };
++
++                    Ok(match stored {
++                        // Existing account: keep its identity and password
++                        // token untouched; only the cookies changed.
++                        Some(stored) => FfiStoreSession {
++                            email: stored.email,
++                            name: stored.name,
++                            directory_services_id: exchange.directory_services_id,
++                            store_front: if exchange.store_front.is_empty() {
++                                stored.store_front
++                            } else {
++                                exchange.store_front
++                            },
++                            pod: exchange.pod.or(stored.pod),
++                            password_token: stored.password_token,
++                            cookies_json,
++                            amd,
++                            amd_m,
++                            guid: session_client.guid().to_string(),
++                        },
++                        None => FfiStoreSession {
++                            email: exchange.email,
++                            name: exchange.name,
++                            directory_services_id: exchange.directory_services_id,
++                            store_front: exchange.store_front,
++                            pod: exchange.pod,
++                            password_token: exchange.password_token,
++                            cookies_json,
++                            amd,
++                            amd_m,
++                            guid: session_client.guid().to_string(),
++                        },
++                    })
++                }
++                Err(ClientError::Store(StoreError::AuthCodeRequired))
++                    if clean_code.is_none() =>
++                {
++                    *self.pending_sap.lock().unwrap() = Some(PendingSapSession {
++                        email: clean_email,
++                        client,
++                        bag,
++                        signer,
++                        created_at: Instant::now(),
++                    });
++                    Err(FfiError::AuthCodeRequired)
++                }
++                Err(ClientError::Store(StoreError::AuthCodeRequired)) => {
++                    Err(FfiError::InvalidCredentials {
++                        message: "Apple rejected the password or 2FA verification code".into(),
++                    })
++                }
++                Err(err) => Err(FfiError::from(err)),
++            }
++        })
++        .await
++    }
++
+     /// Returns the persisted 12-hex-character device GUID bound to SAP/ADI requests.
      pub fn device_guid(&self) -> String {
          self.machine.guid.clone()
-     }
 diff --git a/crates/ipatool-ffi/src/types.rs b/crates/ipatool-ffi/src/types.rs
 index 9ceabe6..1ae9e1a 100644
 --- a/crates/ipatool-ffi/src/types.rs

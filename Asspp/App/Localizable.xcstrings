@@ -2426,6 +2426,76 @@
         }
       }
     },
+    "Mac store exchange failed during two-factor authentication: too many incorrect codes. Pull to refresh to try again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac 商店交换在双重认证阶段失败：验证码错误次数过多。下拉刷新可重试。"
+          }
+        }
+      }
+    },
+    "Mac store exchange failed: %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac 商店交换失败：%@"
+          }
+        }
+      }
+    },
+    "Mac store exchange failed: incorrect Apple ID or password. Sign in again in Accounts, then retry TestFlight.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac 商店交换失败：Apple ID 或密码不正确。请在「账号」中重新登录，然后重试 TestFlight。"
+          }
+        }
+      }
+    },
+    "Mac store exchange finished but the session is still incomplete (missing %@). Pull to refresh to try again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac 商店交换已完成，但会话仍不完整（缺少 %@）。下拉刷新可重试。"
+          }
+        }
+      }
+    },
+    "Mac store exchange needs the saved password for this account. Sign in again in Accounts, then retry TestFlight.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac 商店交换需要此账号保存的密码。请在「账号」中重新登录，然后重试 TestFlight。"
+          }
+        }
+      }
+    },
+    "Mac store exchange returned a different account. Sign in again in Accounts, then retry TestFlight.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac 商店交换返回了其他账号。请在「账号」中重新登录，然后重试 TestFlight。"
+          }
+        }
+      }
+    },
+    "Mac store exchange was cancelled during two-factor authentication. Pull to refresh to try again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac 商店交换已取消（双重认证未完成）。下拉刷新可重试。"
+          }
+        }
+      }
+    },
     "More": {
       "localizations": {
         "en": {
@@ -3883,12 +3953,32 @@
         }
       }
     },
+    "TestFlight session was rejected and the Mac store exchange has already been tried. Pull to refresh to try again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "TestFlight 会话被拒绝，且已尝试过 Mac 商店交换。下拉刷新可重试。"
+          }
+        }
+      }
+    },
     "TestFlight session was rejected. Sign in again and retry.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "TestFlight 会话被拒绝，请重新登录后重试。"
+          }
+        }
+      }
+    },
+    "TestFlight session was still rejected after the Mac store exchange. Pull to refresh to try again.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac 商店交换后 TestFlight 会话仍被拒绝。下拉刷新可重试。"
           }
         }
       }

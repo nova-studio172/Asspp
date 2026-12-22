@@ -50,16 +50,28 @@ public enum StoreContextBuilder {
         }
     }
 
-    /// Cookies a Configurator-flavor store login (Asspp's Rust core)
-    /// always produces. The three Mac-exchange cookies
-    /// (`mt-tkn-`, `mz_at0-`, `mz_at_mau-`) only appear after a Mac
-    /// PET store exchange, which Asspp's on-device login does not
-    /// perform; requiring them made TestFlight fail with
-    /// "session data incomplete" immediately after a successful
-    /// sign-in while Purchased/download worked. They are kept when
-    /// present (snapshot from a Mac exchange) but not required;
-    /// `mz_at0_fr-<dsid>`, the Configurator counterpart, travels
-    /// instead.
+    /// The three cookies only a Mac PET store exchange produces.
+    /// A Configurator-flavor store login (Asspp's Rust core login)
+    /// never sets them, and TestFlight rejects a jar without them,
+    /// so `TFService` runs the Mac store exchange
+    /// (`StoreCoreService.macStoreExchange`) to obtain them.
+    public static func macCookieNames(dsid: String) -> [String] {
+        ["mt-tkn-" + dsid, "mz_at0-" + dsid, "mz_at_mau-" + dsid]
+    }
+
+    /// Mac-exchange cookies absent (or empty) in `cookies`, by name.
+    public static func missingMacCookies(_ cookies: [String: String], dsid: String) -> [String] {
+        macCookieNames(dsid: dsid).filter { cookies[$0]?.isEmpty != false }
+    }
+
+    /// Cookies a Configurator-flavor store login always produces.
+    /// Before a Mac store exchange has been attempted these are the
+    /// only required names: requiring the Mac cookies up front
+    /// made TestFlight fail with "session data incomplete"
+    /// immediately after a successful sign-in while
+    /// Purchased/download worked, with no path to obtain them.
+    /// `mz_at0_fr-<dsid>`, the Configurator counterpart of
+    /// `mz_at0-<dsid>`, travels alongside when present.
     public static func requiredNames(dsid: String) -> [String] {
         [
             "X-Dsid", "hsaccnt", "itspod", "mz_at_ssl-" + dsid,
@@ -67,9 +79,14 @@ public enum StoreContextBuilder {
         ]
     }
 
-    /// Keeps the allowed ten (plus `mz_at0_fr-<dsid>`), fails only
-    /// when a required cookie is missing, naming it.
+    /// Keeps the allowed ten (plus `mz_at0_fr-<dsid>`), failing
+    /// when a required cookie is missing, naming it. With
+    /// `requireMacCookies` (only after a Mac store exchange
+    /// attempt) the full ten are required; before an exchange the
+    /// Mac cookies are kept when present but their absence is
+    /// logged, not fatal — obtaining them is the exchange's job.
     public static func whitelist(_ cookies: [String: String], dsid: String,
+                                 requireMacCookies: Bool = false,
                                  log: @escaping @Sendable (String) -> Void) throws -> [String: String] {
         let allowed = allowedNames(dsid: dsid) + ["mz_at0_fr-" + dsid]
         var kept: [String: String] = [:]
@@ -77,17 +94,19 @@ public enum StoreContextBuilder {
             if let value = cookies[name], !value.isEmpty { kept[name] = value }
         }
         let dropped = cookies.count - kept.count
-        let missingRequired = requiredNames(dsid: dsid).filter { kept[$0] == nil }
-        let missingOptional = allowedNames(dsid: dsid).filter { kept[$0] == nil }
+        let required = requireMacCookies ? allowedNames(dsid: dsid) : requiredNames(dsid: dsid)
+        let missingRequired = required.filter { kept[$0] == nil }
+        let missingMac = missingMacCookies(kept, dsid: dsid)
         if dropped > 0 {
             log("cookies: 丢弃 " + String(dropped) + " 个白名单外的项")
         }
-        if !missingOptional.isEmpty {
-            log("cookies: 缺少可选 Mac cookie " + missingOptional.joined(separator: ",")
-                + "（Configurator 登录不产生，继续）")
+        if !missingMac.isEmpty {
+            log("cookies: 缺少 Mac cookie " + missingMac.joined(separator: ",")
+                + (requireMacCookies ? "（Mac 商店交换后仍缺失）"
+                                     : "（尚未进行 Mac 商店交换，继续）"))
         }
         guard missingRequired.isEmpty else {
-            throw TFError.invariant("cookie 白名单", expected: requiredNames(dsid: dsid).joined(separator: ","),
+            throw TFError.invariant("cookie 白名单", expected: required.joined(separator: ","),
                                     actual: "缺少 " + missingRequired.joined(separator: ","))
         }
         return kept
@@ -97,6 +116,7 @@ public enum StoreContextBuilder {
     /// ten, assert the signed cookie, and encode the six-field body with a numeric `dsId`.
     public static func contextFromCookies(dsid: String,
                                           macHeaders: [String: String],
+                                          requireMacCookies: Bool = false,
                                           log: @escaping @Sendable (String) -> Void) throws -> TFContext {
         TFLogin.purgeForeignCookies(dsid: dsid, log: log)
 
@@ -113,7 +133,8 @@ public enum StoreContextBuilder {
         }
         raw["X-Dsid"] = dsid
 
-        let cookies = try whitelist(raw, dsid: dsid, log: log)
+        let cookies = try whitelist(raw, dsid: dsid,
+                                    requireMacCookies: requireMacCookies, log: log)
         try assertSigned(cookies, dsid: dsid)
         log("sign-in: dsid …" + String(dsid.suffix(4)) + " cookies " + String(cookies.count)
             + " [" + cookies.keys.sorted().joined(separator: ",") + "]")

@@ -354,6 +354,12 @@ public enum TFError: LocalizedError {
     case networkLost
     /// A routing value differs from what Apple expects; names item, expected and actual.
     case invariant(String, expected: String, actual: String)
+    /// A failure in a named stage of session establishment (Mac
+    /// store exchange / two-factor / TestFlight session). The
+    /// payload is an already-localized, user-facing message naming
+    /// the stage, so the banner says where it stopped instead of
+    /// a generic rejection.
+    case staged(String)
 
     public var errorDescription: String? {
         switch self {
@@ -385,6 +391,8 @@ public enum TFError: LocalizedError {
             let detail = actual.hasPrefix("缺少 ") ? String(actual.dropFirst(3)) : item
             return String(format: String(localized: "TestFlight session data is incomplete (missing %@)."),
                           TFRedaction.clean(detail))
+        case let .staged(message):
+            return message
         }
     }
 }

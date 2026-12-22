@@ -72,12 +72,18 @@ public enum AccountScope {
     }
 
     /// Persists the cookies of one account, taken from the auth response's `Set-Cookie`.
+    /// `requireMacCookies` is set only when persisting the jar
+    /// merged from a Mac store exchange, so an exchange that came
+    /// back without the Mac cookies fails here naming them instead
+    /// of snapshotting a jar TestFlight will reject.
     public static func store(dsid: String, wireCookies: [String: String],
+                             requireMacCookies: Bool = false,
                              log: @escaping @Sendable (String) -> Void) throws {
         guard let safe = safeDsid(dsid) else {
             throw TFError.malformed("无效的 dsid")
         }
-        let cookies = try StoreContextBuilder.whitelist(wireCookies, dsid: safe, log: log)
+        let cookies = try StoreContextBuilder.whitelist(
+            wireCookies, dsid: safe, requireMacCookies: requireMacCookies, log: log)
         try StoreContextBuilder.assertSigned(cookies, dsid: safe)
         lock.lock()
         defer { lock.unlock() }
