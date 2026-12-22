@@ -128,7 +128,7 @@ struct SettingView: View {
                 Text("Device")
             } footer: {
                 #if canImport(UIKit)
-                    Text("Grant local network permission to install apps. Install and trust the SSL certificate for on-device installation.")
+                    Text("The device GUID is only used by legacy flows; current store sign-in runs on-device and does not use it. Grant local network permission to install apps. Install and trust the SSL certificate for on-device installation.")
                 #else
                     Text("Grant local network permission to install apps. Install the SSL certificate through System Keychain.")
                 #endif
@@ -166,8 +166,7 @@ struct SettingView: View {
         }
         .alert("Reset Application", isPresented: $showResetConfirmation) {
             Button("Reset", role: .destructive) {
-                try? FileManager.default.removeItem(at: documentsDirectory)
-                try? FileManager.default.removeItem(at: temporaryDirectory)
+                vm.resetApplicationData()
                 #if canImport(UIKit)
                     UIApplication.shared.perform(#selector(NSXPCConnection.suspend))
                 #endif

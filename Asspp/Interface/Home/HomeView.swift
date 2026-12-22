@@ -66,6 +66,12 @@ struct HomeView: View {
     /// Rounded list-row style matching the existing Show Download row:
     /// current account on the left, chevron/status on the right,
     /// native Menu for switching.
+    /// Menu items cannot use the redaction placeholder, so Demo
+    /// Mode masks the address itself instead of leaking it.
+    private func maskedEmail(_ email: String) -> String {
+        appStore.demoMode ? String(localized: "Hidden Account") : email
+    }
+
     private var accountSwitcherSection: some View {
         Section {
             Menu {
@@ -74,9 +80,9 @@ struct HomeView: View {
                         store.switchAccount(to: candidate)
                     } label: {
                         if candidate.id == account?.id {
-                            Label(candidate.account.email, systemImage: "checkmark")
+                            Label(maskedEmail(candidate.account.email), systemImage: "checkmark")
                         } else {
-                            Text(candidate.account.email)
+                            Text(maskedEmail(candidate.account.email))
                         }
                     }
                 }
@@ -87,7 +93,7 @@ struct HomeView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(account?.account.email ?? String(localized: "No Account"))
                             .foregroundStyle(.primary)
-                            .sensitiveText(demoMode: appStore.demoMode)
+                            .redacted(reason: .placeholder, isEnabled: appStore.demoMode)
                         if let account {
                             Text(StorefrontCatalog.displayLabel(forStoreFront: account.account.store))
                                 .font(.footnote)
@@ -133,6 +139,13 @@ struct HomeView: View {
         }
 
         Section {
+            #if os(macOS)
+                ContentUnavailableView(
+                    "Not Available on macOS",
+                    systemImage: "desktopcomputer",
+                    description: Text("Purchased and TestFlight libraries are available in the iOS build. Search and downloads remain available here.")
+                )
+            #else
             if account == nil {
                 ContentUnavailableView(
                     "No Accounts",
@@ -153,6 +166,7 @@ struct HomeView: View {
                     testFlightRows
                 }
             }
+            #endif
         } header: {
             Text(store.segment.title)
         }
@@ -177,22 +191,11 @@ struct HomeView: View {
         ForEach(store.filteredPurchased) { app in
             HStack(spacing: 12) {
                 NavigationLink(value: app) {
-                    HStack(spacing: 12) {
-                        appIcon(url: app.artworkURL)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(app.name)
-                                .lineLimit(2)
-                            Text(app.developerName)
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                            Text(app.bundleID)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                                .sensitiveText(demoMode: appStore.demoMode)
-                        }
-                    }
+                    AppRowView(
+                        name: app.name, developerName: app.developerName,
+                        bundleID: app.bundleID, artworkURL: app.artworkURL,
+                        demoMode: appStore.demoMode
+                    )
                 }
                 Spacer()
                 VStack(alignment: .trailing, spacing: 4) {
@@ -238,20 +241,11 @@ struct HomeView: View {
         ForEach(store.filteredTestFlight) { app in
             NavigationLink(value: app) {
                 HStack(spacing: 12) {
-                    appIcon(url: app.artworkURL)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(app.name)
-                            .lineLimit(2)
-                        Text(app.developerName)
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                        Text(app.bundleID)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                            .sensitiveText(demoMode: appStore.demoMode)
-                    }
+                    AppRowView(
+                        name: app.name, developerName: app.developerName,
+                        bundleID: app.bundleID, artworkURL: app.artworkURL,
+                        demoMode: appStore.demoMode
+                    )
                     Spacer()
                     VStack(alignment: .trailing, spacing: 2) {
                         Text(app.versionLabel)
@@ -271,20 +265,4 @@ struct HomeView: View {
         }
     }
 
-    private func appIcon(url: URL?) -> some View {
-        AsyncImage(url: url) { image in
-            image
-                .resizable()
-                .aspectRatio(contentMode: .fill)
-        } placeholder: {
-            RoundedRectangle(cornerRadius: 11, style: .continuous)
-                .fill(Color.secondary.opacity(0.15))
-                .overlay {
-                    Image(systemName: "app")
-                        .foregroundStyle(.secondary)
-                }
-        }
-        .frame(width: 50, height: 50)
-        .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
-    }
 }

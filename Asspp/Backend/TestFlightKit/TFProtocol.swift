@@ -357,26 +357,29 @@ public enum TFError: LocalizedError {
 
     public var errorDescription: String? {
         switch self {
-        case let .http(status, path, body):
-            let hint: String
+        case let .http(status, _, _):
             switch status {
-            case 401, 403: hint = "会话被拒绝（签名头或会话 ID 与 Apple 预期不一致）"
-            case 429: hint = "请求过于频繁，被限流"
-            case 500...599: hint = "服务端暂时不可用"
-            default: hint = "请求被拒绝"
+            case 401, 403:
+                return String(localized: "TestFlight session was rejected. Sign in again and retry.")
+            case 429:
+                return String(localized: "Too many requests. Please wait and try again.")
+            case 500...599:
+                return String(localized: "Apple's TestFlight service is temporarily unavailable.")
+            default:
+                return String(localized: "The TestFlight request was rejected.")
             }
-            let excerpt = body.isEmpty ? "" : " · " + String(body.prefix(120))
-            return "\(hint) [\(status) \(path)]\(excerpt)"
-        case let .malformed(what):
-            return "返回内容无法解析：\(what)"
+        case .malformed:
+            // Payload detail is diagnostic only; it goes to the log
+            // at the call site, never into the UI banner.
+            return String(localized: "TestFlight returned unexpected data. Please try again.")
         case .noAccount:
-            return "请先在「账号」里登录 Apple 账号，TestFlight 会复用它"
+            return String(localized: "Sign in with an Apple ID in Accounts first; TestFlight reuses it.")
         case .cancelled:
-            return "已取消"
+            return String(localized: "Cancelled.")
         case .networkLost:
-            return "网络中断，请稍后重试"
-        case let .invariant(item, expected, actual):
-            return "不变量 " + item + "：期望 " + expected + "，实际 " + actual
+            return String(localized: "Network interrupted. Please try again later.")
+        case .invariant:
+            return String(localized: "TestFlight session data is incomplete. Sign in again and retry.")
         }
     }
 }

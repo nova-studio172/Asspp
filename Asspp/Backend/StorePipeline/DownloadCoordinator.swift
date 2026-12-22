@@ -37,6 +37,7 @@ final class DownloadCoordinator {
     /// aborts the FFI transfer and clears shared progress so no
     /// row anywhere keeps showing a running progress bar.
     func cancelDownload(manifest: PackageManifest) {
+        logger.info("download cancelled bundle=\(manifest.package.software.bundleID)")
         #if os(iOS) && !targetEnvironment(simulator)
         cancelTokens[manifest.id]?.cancel()
         cancelTokens[manifest.id] = nil
@@ -98,6 +99,7 @@ final class DownloadCoordinator {
         account: AppStore.UserAccount
     ) async throws -> PackageManifest {
         let bundleID = package.software.bundleID
+        logger.info("download requested bundle=\(bundleID)")
         if let existing = Downloads.this.manifests.first(where: {
             $0.package.software.bundleID == bundleID
                 && $0.package.externalVersionID == package.externalVersionID
@@ -130,6 +132,7 @@ final class DownloadCoordinator {
                 }
                 try Downloads.this.finishExternalDownload(manifest, ipaAt: fileURL)
             } catch {
+                logger.error("download failed bundle=\(bundleID): \(StoreDiagnostics.errorSummary(error))")
                 if !Task.isCancelled {
                     Downloads.this.failExternalDownload(
                         manifest, message: StoreCoreService.friendlyMessage(for: error)
@@ -140,12 +143,9 @@ final class DownloadCoordinator {
         }
         return manifest
         #else
-        // macOS / simulator: no Rust core; legacy Digger pipeline.
-        try await Downloads.this.startLegacyDownload(for: package, accountID: account.id)
-        guard let manifest = Downloads.this.downloadRequest(forArchive: package) else {
-            throw StoreCoreError.message(String(localized: "Download failed. Please try again."))
-        }
-        return manifest
+        // macOS / simulator: no Rust core and the legacy protocol
+        // is dead; report unsupported instead of attempting it.
+        throw StoreCoreError.unavailableOnThisPlatform
         #endif
     }
 
@@ -222,6 +222,7 @@ final class DownloadCoordinator {
                 try Downloads.this.finishExternalDownload(manifest, ipaAt: fileURL)
                 onState(.downloaded)
             } catch {
+                logger.error("testflight download failed bundle=\(app.bundleID): \(StoreDiagnostics.errorSummary(error))")
                 let message = StoreCoreService.friendlyMessage(for: error)
                 Downloads.this.failExternalDownload(manifest, message: message)
                 onState(.failed(message: message))

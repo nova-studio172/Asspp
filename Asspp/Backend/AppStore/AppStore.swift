@@ -130,7 +130,7 @@ class AppStore {
     }
 
     func delete(id: UserAccount.ID) {
-        logger.info("deleting account id: \(id)")
+        logger.info("deleting account")
         if let account = accounts.first(where: { $0.id == id }) {
             #if os(iOS) && !targetEnvironment(simulator)
             StoreCoreService.shared.removeCoreAccount(
@@ -138,8 +138,52 @@ class AppStore {
                 directoryServicesID: account.account.directoryServicesIdentifier
             )
             #endif
+            // Clear per-account TestFlight snapshot and, if this was
+            // the Home selection, the persisted selection key.
+            AccountScope.remove(dsid: account.account.directoryServicesIdentifier)
+            let defaults = UserDefaults.standard
+            if defaults.string(forKey: "HomeSelectedAccountID")
+                == HomeStore.selectionKey(for: account)
+            {
+                defaults.removeObject(forKey: "HomeSelectedAccountID")
+            }
+            LookupService.clearCache()
         }
         accounts = accounts.filter { $0.id != id }
+    }
+
+    /// Reset Application: clear everything the app added, not just
+    /// Documents — UserDefaults, Application Support caches and
+    /// TestFlight snapshots, Keychain accounts, core accounts.
+    func resetApplicationData() {
+        for account in accounts {
+            #if os(iOS) && !targetEnvironment(simulator)
+            StoreCoreService.shared.removeCoreAccount(
+                email: account.account.email,
+                directoryServicesID: account.account.directoryServicesIdentifier
+            )
+            #endif
+            AccountScope.remove(dsid: account.account.directoryServicesIdentifier)
+        }
+        accounts = []
+        let defaults = UserDefaults.standard
+        for key in [
+            "HomeSelectedAccountID", "HomeSegment",
+            "AnisetteSourceURL", "AnisetteSelectedAddress",
+            "AnisetteLocalFallbackAddress",
+            "searchKey", "searchRegion", "searchResults",
+            "DemoMode", "tf.hardware20",
+        ] {
+            defaults.removeObject(forKey: key)
+        }
+        let support = FileManager.default.urls(
+            for: .applicationSupportDirectory, in: .userDomainMask
+        )[0].appendingPathComponent("Asspp")
+        try? FileManager.default.removeItem(at: support)
+        try? FileManager.default.removeItem(at: AccountScope.directory())
+        try? FileManager.default.removeItem(at: documentsDirectory)
+        try? FileManager.default.removeItem(at: temporaryDirectory)
+        logger.info("application data reset")
     }
 
     var possibleRegions: Set<String> {

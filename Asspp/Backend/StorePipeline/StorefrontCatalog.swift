@@ -191,6 +191,15 @@ enum StorefrontCatalog {
         return runtime ?? countryCodeByStorefrontID[id]
     }
 
+    /// Every known country code, static table merged with runtime
+    /// entries from the core. Single source for region pickers.
+    static var allCountryCodes: [String] {
+        runtimeLock.lock()
+        let runtime = Set(runtimeCountryCodeByStorefrontID.values)
+        runtimeLock.unlock()
+        return Set(countryCodeByStorefrontID.values).union(runtime).sorted()
+    }
+
     static func storefrontID(forCountryCode code: String) -> String? {
         storefrontIDByCountryCode[code.uppercased()]
     }

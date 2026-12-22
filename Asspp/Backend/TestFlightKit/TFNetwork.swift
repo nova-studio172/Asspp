@@ -22,9 +22,9 @@ public enum TFNetworkMode: String, CaseIterable, Identifiable {
 
     public var label: String {
         switch self {
-        case .auto: return "跟随系统"
-        case .direct: return "强制直连"
-        case .proxy: return "强制代理"
+        case .auto: return String(localized: "Follow System")
+        case .direct: return String(localized: "Force Direct")
+        case .proxy: return String(localized: "Force Proxy")
         }
     }
 }
@@ -284,8 +284,7 @@ public struct TFNetDiagnosis {
 
     public static func bothFailed(_ failures: [String]) -> TFNetDiagnosis {
         TFNetDiagnosis(
-            summary: "无法连接 Apple 服务（gsa / testflight）。请检查代理规则是否拦截 *.apple.com，"
-                + "或在设置中把 TF 网络模式改为「强制直连」",
+            summary: String(localized: "Cannot reach Apple services (gsa / testflight). Check whether a proxy or VPN is blocking *.apple.com."),
             facts: failures)
     }
 }

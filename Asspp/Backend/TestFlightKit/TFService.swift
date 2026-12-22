@@ -20,13 +20,11 @@ import Foundation
 
 /// TestFlight service backed by the ported iPadn TestFlightKit.
 ///
-/// Replaces `TestFlightClientService` (the clean-room client whose
-/// authenticate call Apple answered 401) as the default in
-/// `HomeStore` / `DownloadCoordinator`. The old type stays in the
-/// tree for reference but is no longer wired up; there is no
-/// automatic fallback, because falling back would mask the ported
-/// kit's precise invariant errors (e.g. which of the ten store
-/// cookies the exported jar is missing).
+/// Default TestFlight service in `HomeStore` /
+/// `DownloadCoordinator`. There is no fallback client, because
+/// falling back would mask the ported kit's precise invariant
+/// errors (e.g. which of the ten store cookies the exported jar
+/// is missing); those diagnostics go to the log, not the UI.
 struct TestFlightKitService: TestFlightService {
     private struct Authenticated {
         var context: TFContext

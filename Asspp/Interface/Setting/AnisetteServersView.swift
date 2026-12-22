@@ -17,6 +17,13 @@ struct AnisetteServersView: View {
 
     var body: some View {
         Form {
+            Section {
+                Label("Not Yet Enabled", systemImage: "info.circle")
+                    .foregroundStyle(.orange)
+                Text("Anisette is not used for sign-in yet. Store sign-in currently runs on-device; this server list is kept for a future update and selecting a server has no effect for now.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
             if let errorMessage = store.errorMessage {
                 Section {
                     Text(errorMessage)
@@ -43,7 +50,7 @@ struct AnisetteServersView: View {
             } header: {
                 Text("Anisette Servers")
             } footer: {
-                Text("Tap a server to use it for sign-in. Servers are not tested for speed or latency.")
+                Text("Tap a server to save it as your selection for when Anisette is enabled. Servers are not tested for speed or latency.")
             }
 
             Section {
@@ -83,7 +90,7 @@ struct AnisetteServersView: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("This deletes the cached adi.pb provisioning data. The next sign-in will provision a fresh identity and may ask you to sign in again.")
+            Text("This deletes the cached adi.pb provisioning data. It does not affect your current store sign-in.")
         }
     }
 

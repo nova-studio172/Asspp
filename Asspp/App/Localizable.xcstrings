@@ -259,6 +259,17 @@
         }
       }
     },
+    "A license is required for this app. Acquire the license first, then download." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此应用需要许可证。请先获取许可证，然后再下载。"
+          }
+        }
+      }
+    },
     "A local or LAN Anisette server can be kept as a fallback. It is never required." : {
       "localizations" : {
         "en" : {
@@ -516,6 +527,16 @@
         }
       }
     },
+    "Anisette is not used for sign-in yet. Store sign-in currently runs on-device; this server list is kept for a future update and selecting a server has no effect for now." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anisette 尚未用于登录。商店登录目前在设备本地完成；此服务器列表为后续更新保留，现阶段选择服务器不会产生任何效果。"
+          }
+        }
+      }
+    },
     "App Description" : {
       "localizations" : {
         "en" : {
@@ -596,6 +617,17 @@
         }
       }
     },
+    "Apple requires accepting the updated App Store terms for this account. Accept them in the App Store, then try again." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple 要求此账户接受更新后的 App Store 条款。请先在 App Store 中接受，然后重试。"
+          }
+        }
+      }
+    },
     "Apple requires an account confirmation. Open the App Store with this account, complete any prompts, then try again." : {
       "localizations" : {
         "en" : {
@@ -672,6 +704,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Apple 未返回此 App 在所选平台上的历史版本。"
+          }
+        }
+      }
+    },
+    "Apple's TestFlight service is temporarily unavailable." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple 的 TestFlight 服务暂时不可用。"
           }
         }
       }
@@ -805,6 +847,27 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "取消"
+          }
+        }
+      }
+    },
+    "Cancelled." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已取消。"
+          }
+        }
+      }
+    },
+    "Cannot reach Apple services (gsa / testflight). Check whether a proxy or VPN is blocking *.apple.com." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法连接 Apple 服务（gsa / testflight）。请检查代理或 VPN 是否拦截了 *.apple.com。"
           }
         }
       }
@@ -1325,6 +1388,16 @@
         }
       }
     },
+    "Download failed. Please try again." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下载失败，请重试。"
+          }
+        }
+      }
+    },
     "Downloaded" : {
       "localizations" : {
         "en" : {
@@ -1570,6 +1643,36 @@
         }
       }
     },
+    "Follow System" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "跟随系统"
+          }
+        }
+      }
+    },
+    "Force Direct" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "强制直连"
+          }
+        }
+      }
+    },
+    "Force Proxy" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "强制代理"
+          }
+        }
+      }
+    },
     "General" : {
       "localizations" : {
         "en" : {
@@ -1662,6 +1765,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "授予本地网络权限以安装应用。通过系统钥匙串安装 SSL 证书。"
+          }
+        }
+      }
+    },
+    "Hidden Account" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已隐藏账户"
           }
         }
       }
@@ -1761,6 +1874,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "未完成的软件包"
+          }
+        }
+      }
+    },
+    "Incorrect Apple ID or password." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple ID 或密码不正确。"
           }
         }
       }
@@ -1948,6 +2072,16 @@
         }
       }
     },
+    "Invalid app identifier." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无效的应用标识符。"
+          }
+        }
+      }
+    },
     "Invalid server list URL." : {
       "localizations" : {
         "en" : {
@@ -2112,6 +2246,16 @@
         }
       }
     },
+    "Network interrupted. Please try again later." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "网络中断，请稍后重试。"
+          }
+        }
+      }
+    },
     "No Account" : {
       "localizations" : {
         "en" : {
@@ -2224,6 +2368,16 @@
         }
       }
     },
+    "No downloadable build asset was returned for this app." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此应用没有返回可下载的构建文件。"
+          }
+        }
+      }
+    },
     "No downloads yet." : {
       "extractionState" : "stale",
       "localizations" : {
@@ -2237,6 +2391,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "暂无下载"
+          }
+        }
+      }
+    },
+    "Not Available on macOS" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS 上不可用"
+          }
+        }
+      }
+    },
+    "Not Yet Enabled" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "尚未启用"
+          }
+        }
+      }
+    },
+    "Not set" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未设置"
+          }
+        }
+      }
+    },
+    "Not signed in to an Apple ID account." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "尚未登录 Apple ID 账户。"
           }
         }
       }
@@ -2575,6 +2769,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已购项目"
+          }
+        }
+      }
+    },
+    "Purchased and TestFlight libraries are available in the iOS build. Search and downloads remain available here." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已购项目和 TestFlight 列表在 iOS 版本中可用。此处仍可使用搜索和下载。"
           }
         }
       }
@@ -3111,6 +3315,16 @@
         }
       }
     },
+    "Share Downloaded IPA" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "分享已下载的 IPA"
+          }
+        }
+      }
+    },
     "Share File" : {
       "localizations" : {
         "en" : {
@@ -3225,6 +3439,26 @@
         }
       }
     },
+    "Sign in with an Apple ID in Accounts first; TestFlight reuses it." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请先在「账户」中登录 Apple ID，TestFlight 会复用该账户。"
+          }
+        }
+      }
+    },
+    "Sign-in uses the modern store pipeline. First sign-in downloads Apple signing components (about 35 MB). Your account is saved in your Keychain." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "登录使用新版商店管线。首次登录会下载 Apple 签名组件（约 35 MB）。账户保存在钥匙串中。"
+          }
+        }
+      }
+    },
     "Size" : {
       "comment" : "A label displayed alongside the size of a software file.",
       "isCommentAutoGenerated" : true,
@@ -3239,6 +3473,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "大小"
+          }
+        }
+      }
+    },
+    "Something went wrong. Please try again." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "出了点问题，请重试。"
+          }
+        }
+      }
+    },
+    "Store sign-in is only available in the iOS build." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "商店登录仅在 iOS 版本中可用。"
           }
         }
       }
@@ -3291,6 +3545,16 @@
         }
       }
     },
+    "Tap a server to save it as your selection for when Anisette is enabled. Servers are not tested for speed or latency." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "点按服务器可将其保存为 Anisette 启用后的选择。不会测试服务器速度或延迟。"
+          }
+        }
+      }
+    },
     "Tap a server to use it for sign-in. Servers are not tested for speed or latency." : {
       "localizations" : {
         "en" : {
@@ -3339,6 +3603,56 @@
         }
       }
     },
+    "TestFlight request failed (HTTP %lld): %@" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TestFlight 请求失败（HTTP %lld）：%@"
+          }
+        }
+      }
+    },
+    "TestFlight returned unexpected data. Please try again." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TestFlight 返回了异常数据，请重试。"
+          }
+        }
+      }
+    },
+    "TestFlight session data is incomplete. Sign in again and retry." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TestFlight 会话数据不完整，请重新登录后重试。"
+          }
+        }
+      }
+    },
+    "TestFlight session was rejected. Sign in again and retry." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TestFlight 会话被拒绝，请重新登录后重试。"
+          }
+        }
+      }
+    },
+    "TestFlight sign-in failed: %@" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TestFlight 登录失败：%@"
+          }
+        }
+      }
+    },
     "Testing data and crash logs may be sent to the developer to help improve the app. Only install beta builds from developers you trust." : {
       "localizations" : {
         "en" : {
@@ -3367,6 +3681,36 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "App Store 接口可能不稳定，如遇错误请重试。"
+          }
+        }
+      }
+    },
+    "The IPA is also in the Downloads tab, where you can install it." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "IPA 也在下载页面中，可在那里安装。"
+          }
+        }
+      }
+    },
+    "The TestFlight request was rejected." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TestFlight 请求被拒绝。"
+          }
+        }
+      }
+    },
+    "The device GUID is only used by legacy flows; current store sign-in runs on-device and does not use it. Grant local network permission to install apps. Install and trust the SSL certificate for on-device installation." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "设备 GUID 仅用于旧版流程；当前商店登录在设备本地完成，不使用它。授予本地网络权限以安装应用，并安装和信任 SSL 证书以便在设备上安装。"
           }
         }
       }
@@ -3415,6 +3759,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此账户用于下载此软件包。如果您选择使用 AirDrop，目标设备必须登录或曾登录此账户，并至少安装一个应用。"
+          }
+        }
+      }
+    },
+    "This app is already downloading. Check the Downloads tab." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此应用正在下载中，请到下载页面查看。"
+          }
+        }
+      }
+    },
+    "This deletes the cached adi.pb provisioning data. It does not affect your current store sign-in." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这会删除缓存的 adi.pb 配置数据，不会影响当前的商店登录。"
           }
         }
       }
@@ -3479,6 +3843,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "这将重置所有设置。"
+          }
+        }
+      }
+    },
+    "Too many requests. Please wait and try again." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请求过于频繁，请稍后再试。"
+          }
+        }
+      }
+    },
+    "Two-factor authentication code required." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "需要双重认证验证码。"
           }
         }
       }
@@ -3782,196 +4166,12 @@
         }
       }
     },
-    "Store sign-in is only available in the iOS build." : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "商店登录仅在 iOS 版本中可用。"
-          }
-        }
-      }
-    },
-    "Two-factor authentication code required." : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "需要双重认证验证码。"
-          }
-        }
-      }
-    },
-    "Not signed in to an Apple ID account." : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "尚未登录 Apple ID 账户。"
-          }
-        }
-      }
-    },
-    "Invalid app identifier." : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "无效的应用标识符。"
-          }
-        }
-      }
-    },
-    "Sign-in uses the modern store pipeline. First sign-in downloads Apple signing components (about 35 MB). Your account is saved in your Keychain." : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "登录使用新版商店管线。首次登录会下载 Apple 签名组件（约 35 MB）。账户保存在钥匙串中。"
-          }
-        }
-      }
-    },
-    "TestFlight sign-in failed: %@" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "TestFlight 登录失败：%@"
-          }
-        }
-      }
-    },
-    "TestFlight request failed (HTTP %lld): %@" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "TestFlight 请求失败（HTTP %lld）：%@"
-          }
-        }
-      }
-    },
-    "No downloadable build asset was returned for this app." : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "此应用没有返回可下载的构建文件。"
-          }
-        }
-      }
-    },
     "missing session identifiers" : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "缺少会话标识符"
-          }
-        }
-      }
-    },
-    "This app is already downloading. Check the Downloads tab." : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "此应用正在下载中，请到下载页面查看。"
-          }
-        }
-      }
-    },
-    "Download failed. Please try again." : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "下载失败，请重试。"
-          }
-        }
-      }
-    },
-    "Something went wrong. Please try again." : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "出了点问题，请重试。"
-          }
-        }
-      }
-    },
-    "Share Downloaded IPA" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "分享已下载的 IPA"
-          }
-        }
-      }
-    },
-    "The IPA is also in the Downloads tab, where you can install it." : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "IPA 也在下载页面中，可在那里安装。"
-          }
-        }
-      }
-    },
-    "Not set" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "未设置"
-          }
-        }
-      }
-    },
-    "A license is required for this app. Acquire the license first, then download." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "此应用需要许可证。请先获取许可证，然后再下载。"
-          }
-        }
-      }
-    },
-    "Incorrect Apple ID or password." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Apple ID 或密码不正确。"
-          }
-        }
-      }
-    },
-    "Cancelled." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已取消。"
-          }
-        }
-      }
-    },
-    "Apple requires accepting the updated App Store terms for this account. Accept them in the App Store, then try again." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Apple 要求此账户接受更新后的 App Store 条款。请先在 App Store 中接受，然后重试。"
           }
         }
       }

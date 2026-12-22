@@ -31,7 +31,7 @@ struct SearchView: View {
     @State private var searchType = EntityType.iPhone
 
     @State private var searching = false
-    let regionKeys = Array(ApplePackage.Configuration.storeFrontValues.keys.sorted())
+    var regionKeys: [String] { StorefrontCatalog.allCountryCodes }
 
     @State private var searchError: String?
     #if DEBUG
@@ -180,7 +180,7 @@ struct SearchView: View {
     func buildPickView(for keys: [String], @ViewBuilder label: () -> some View) -> some View {
         Picker(selection: $searchRegion) {
             ForEach(keys, id: \.self) { key in
-                Text("\(key) - \(ApplePackage.Configuration.storeFrontValues[key] ?? String(localized: "Unknown"))")
+                Text("\(key) - \(StorefrontCatalog.countryName(forCountryCode: key))")
                     .tag(key)
             }
         } label: {

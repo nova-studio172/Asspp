@@ -39,14 +39,14 @@ struct TestFlightDetailView: View {
                 summaryCard
                 if let whatToTest = currentApp.whatToTest, !whatToTest.isEmpty {
                     expandableCard(
-                        title: String(localized: "What to Test"),
+                        title: "What to Test",
                         text: whatToTest,
                         isExpanded: $whatToTestExpanded
                     )
                 }
                 if let description = currentApp.appDescription, !description.isEmpty {
                     expandableCard(
-                        title: String(localized: "App Description"),
+                        title: "App Description",
                         text: description,
                         isExpanded: $descriptionExpanded
                     )
@@ -77,21 +77,10 @@ struct TestFlightDetailView: View {
 
     private var heroSection: some View {
         VStack(spacing: 10) {
-            AsyncImage(url: currentApp.artworkURL) { image in
-                image
-                    .resizable()
-                    .aspectRatio(contentMode: .fill)
-            } placeholder: {
-                RoundedRectangle(cornerRadius: 22, style: .continuous)
-                    .fill(Color.secondary.opacity(0.15))
-                    .overlay {
-                        Image(systemName: "airplane")
-                            .font(.largeTitle)
-                            .foregroundStyle(.secondary)
-                    }
-            }
-            .frame(width: 100, height: 100)
-            .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+            AppIconView(
+                url: currentApp.artworkURL, size: 100,
+                placeholderSystemImage: "airplane"
+            )
 
             Text(currentApp.name)
                 .font(.title3.weight(.semibold))
@@ -166,17 +155,17 @@ struct TestFlightDetailView: View {
     private var summaryCard: some View {
         HStack(alignment: .top, spacing: 0) {
             summaryColumn(
-                title: String(localized: "Developer"),
+                title: "Developer",
                 value: currentApp.developerName
             )
             Divider()
             summaryColumn(
-                title: String(localized: "Version"),
+                title: "Version",
                 value: currentApp.versionLabel
             )
             Divider()
             summaryColumn(
-                title: String(localized: "Expires"),
+                title: "Expires",
                 value: expiryText
             )
         }
@@ -241,20 +230,20 @@ struct TestFlightDetailView: View {
 
     private var infoCard: some View {
         VStack(spacing: 0) {
-            infoRow(title: String(localized: "Developer"), value: currentApp.developerName)
+            infoRow(title: "Developer", value: currentApp.developerName)
             divider
             bundleIDRow
             if !currentApp.supportedDevices.isEmpty {
                 divider
                 infoRow(
-                    title: String(localized: "Supported Devices"),
+                    title: "Supported Devices",
                     value: currentApp.supportedDevices.joined(separator: ", ")
                 )
             }
             if let downloadSizeBytes = currentApp.downloadSizeBytes {
                 divider
                 infoRow(
-                    title: String(localized: "Download Size"),
+                    title: "Download Size",
                     value: ByteCountFormatter.string(
                         fromByteCount: downloadSizeBytes,
                         countStyle: .file
@@ -264,7 +253,7 @@ struct TestFlightDetailView: View {
             if let installedSizeBytes = currentApp.installedSizeBytes {
                 divider
                 infoRow(
-                    title: String(localized: "Installed Size"),
+                    title: "Installed Size",
                     value: ByteCountFormatter.string(
                         fromByteCount: installedSizeBytes,
                         countStyle: .file
@@ -274,14 +263,14 @@ struct TestFlightDetailView: View {
             if let minimumOSVersion = currentApp.minimumOSVersion {
                 divider
                 infoRow(
-                    title: String(localized: "Compatibility"),
+                    title: "Compatibility",
                     value: "iOS \(minimumOSVersion)+"
                 )
             }
             if let releaseDate = currentApp.releaseDate {
                 divider
                 infoRow(
-                    title: String(localized: "Release Date"),
+                    title: "Release Date",
                     value: releaseDate.formatted(date: .abbreviated, time: .omitted)
                 )
             }
@@ -315,13 +304,9 @@ struct TestFlightDetailView: View {
         Divider()
     }
 
-    private func infoRow(title: String, value: String) -> some View {
-        LabeledContent(title) {
-            Text(value)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.trailing)
-        }
-        .padding(.vertical, 10)
+    private func infoRow(title: LocalizedStringKey, value: String) -> some View {
+        DetailRow(label: title, value: value)
+            .padding(.vertical, 6)
     }
 
     private var bundleIDRow: some View {
@@ -332,7 +317,7 @@ struct TestFlightDetailView: View {
                 .font(.system(.body, design: .monospaced))
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
-                .sensitiveText(demoMode: demoMode)
+                .redacted(reason: .placeholder, isEnabled: demoMode)
             Button {
                 copyToPasteboard(currentApp.bundleID)
                 copiedBundleID = true

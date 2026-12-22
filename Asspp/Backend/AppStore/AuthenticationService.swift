@@ -14,52 +14,24 @@ extension AppStore {
         case accountNotFound
     }
 
-    @MainActor
-    func authenticate(email: String, password: String, code: String, using session: ApplePackage.Authenticator) async throws -> UserAccount {
-        logger.info("starting authentication for user")
-        do {
-            let appleAccount = try await session.authenticate(
-                email: email,
-                password: password,
-                code: code,
-            )
-            let userAccount = try save(email: email, account: appleAccount)
-            logger.info("authentication successful for user")
-            return userAccount
-        } catch {
-            logger.error("authentication failed for user: \(error.localizedDescription)")
-            throw error
-        }
-    }
-
+    /// Token rotation through the modern core (silent re-login with
+    /// the Keychain credential + re-bridge). macOS/simulator have no
+    /// store core and the legacy protocol is dead, so they report
+    /// that clearly instead of attempting it.
     @MainActor
     @discardableResult
     func rotate(id: UserAccount.ID) async throws -> UserAccount? {
-        logger.info("starting account rotation for user id: \(id)")
+        logger.info("starting account rotation")
         guard let account = accounts.first(where: { $0.id == id }) else {
-            logger.error("account not found for rotation, id: \(id)")
+            logger.error("account not found for rotation")
             throw AuthenticationError.accountNotFound
         }
         #if os(iOS) && !targetEnvironment(simulator)
-        // Rotate through the modern core (silent re-login with the
-        // Keychain credential + re-bridge), not the dead legacy auth.
-        try await StoreCoreService.shared.relogin(for: account)
-        return accounts.first(where: { $0.id == id })
+            try await StoreCoreService.shared.relogin(for: account)
+            logger.info("account rotation successful")
+            return accounts.first(where: { $0.id == id })
         #else
-        do {
-            let newAppleAccount = try await ApplePackage.Authenticator.authenticate(
-                email: account.account.email,
-                password: account.account.password,
-                code: "",
-                cookies: account.account.cookie,
-            )
-            let updatedAccount = try save(email: account.account.email, account: newAppleAccount)
-            logger.info("account rotation successful for user id: \(id)")
-            return updatedAccount
-        } catch {
-            logger.error("account rotation failed for user id: \(id): \(error.localizedDescription)")
-            throw error
-        }
+            throw StoreCoreError.unavailableOnThisPlatform
         #endif
     }
 }

@@ -104,6 +104,7 @@ final class StoreCoreService: StoreSessionProvider, @unchecked Sendable {
     /// pending SAP handshake). First login downloads Apple signing
     /// components (~35 MB) into the app cache.
     func login(email: String, password: String, authCode: String?) async throws -> FfiAccountInfo {
+        logger.info("store login started")
         let core = try requireCore()
         do {
             return try await core.login(
@@ -344,6 +345,7 @@ final class StoreCoreService: StoreSessionProvider, @unchecked Sendable {
     /// terms-acceptance call; terms errors surface as a friendly
     /// message telling the user to accept in the App Store.
     func purchaseLicense(appID: Int64) async throws {
+        logger.info("acquiring license app=\(appID)")
         do {
             try await requireCore().purchaseLicense(appId: appID, platform: .iphone)
         } catch {
@@ -357,6 +359,7 @@ final class StoreCoreService: StoreSessionProvider, @unchecked Sendable {
         cancelToken: FfiCancelToken? = nil,
         progress: @escaping @Sendable (Double) -> Void = { _ in }
     ) async throws -> URL {
+        logger.info("store download started app=\(appID) bundle=\(bundleID)")
         do {
             let result = try await requireCore().downloadIpa(
                 appId: appID,

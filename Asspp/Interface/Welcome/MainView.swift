@@ -53,7 +53,7 @@ struct MainView: View {
         private func detailView(for section: SidebarSection) -> some View {
             switch section {
             case .home:
-                WelcomeView()
+                HomeView()
             case .accounts:
                 AccountView()
             case .search:

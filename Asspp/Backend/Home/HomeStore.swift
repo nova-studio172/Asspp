@@ -8,6 +8,7 @@
 //
 
 import ApplePackage
+import CryptoKit
 import Foundation
 import Observation
 
@@ -16,22 +17,33 @@ import Observation
 final class HomeStore {
     private enum DefaultsKey {
         static let selectedAccountID = "HomeSelectedAccountID"
+        static let segment = "HomeSegment"
+    }
+
+    /// Non-sensitive persisted selection key: dsid when known,
+    /// otherwise a SHA-256 hash of the email. Never plaintext email.
+    static func selectionKey(for account: AppStore.UserAccount) -> String {
+        let dsid = account.account.directoryServicesIdentifier
+        if !dsid.isEmpty { return "dsid:" + dsid }
+        let digest = SHA256.hash(data: Data(account.id.utf8))
+        return "sha256:" + digest.map { String(format: "%02x", $0) }.joined()
     }
 
     private let defaults: UserDefaults
     private let purchasedService: any PurchasedService
     private let testFlightService: any TestFlightService
 
-    var segment: HomeSegment = .purchased
+    var segment: HomeSegment = .purchased {
+        didSet { defaults.set(segment.rawValue, forKey: DefaultsKey.segment) }
+    }
     var searchText = ""
     var purchased: [PurchasedApp] = []
     var testFlight: [TestFlightApp] = []
     var isLoading = false
     var errorMessage: String?
 
-    /// Persisted selection. The value is the account email (the
-    /// existing `UserAccount.id`), so it must be redacted in Demo Mode
-    /// wherever it is displayed.
+    /// Persisted selection key (see `selectionKey(for:)`); legacy
+    /// plaintext-email values simply fail to match and fall back.
     var selectedAccountID: String? {
         didSet { defaults.set(selectedAccountID, forKey: DefaultsKey.selectedAccountID) }
     }
@@ -45,13 +57,18 @@ final class HomeStore {
         self.purchasedService = purchasedService
         self.testFlightService = testFlightService
         selectedAccountID = defaults.string(forKey: DefaultsKey.selectedAccountID)
+        if let raw = defaults.string(forKey: DefaultsKey.segment),
+           let restored = HomeSegment(rawValue: raw)
+        {
+            segment = restored
+        }
     }
 
     /// Resolves the selected account, falling back to the first
     /// account when the stored selection was deleted or never set.
     func selectedAccount(in accounts: [AppStore.UserAccount]) -> AppStore.UserAccount? {
         if let selectedAccountID,
-           let match = accounts.first(where: { $0.id == selectedAccountID })
+           let match = accounts.first(where: { Self.selectionKey(for: $0) == selectedAccountID })
         {
             return match
         }
@@ -59,11 +76,13 @@ final class HomeStore {
     }
 
     func switchAccount(to account: AppStore.UserAccount) {
-        guard selectedAccountID != account.id else { return }
-        selectedAccountID = account.id
+        let key = Self.selectionKey(for: account)
+        guard selectedAccountID != key else { return }
+        selectedAccountID = key
         purchased = []
         testFlight = []
         errorMessage = nil
+        logger.info("home account switched")
         Task { await reload(account: account) }
     }
 
@@ -87,13 +106,22 @@ final class HomeStore {
     }
 
     func reload(account: AppStore.UserAccount?) async {
+        #if os(macOS)
+            // No store core on macOS; Home shows an unavailable state.
+            purchased = []
+            testFlight = []
+            errorMessage = nil
+            return
+        #endif
         guard let account else {
             purchased = []
             testFlight = []
             return
         }
-        if selectedAccountID == nil {
-            selectedAccountID = account.id
+        if selectedAccountID != Self.selectionKey(for: account),
+           selectedAccount(in: [account])?.id == account.id
+        {
+            selectedAccountID = Self.selectionKey(for: account)
         }
 
         isLoading = true
@@ -104,11 +132,14 @@ final class HomeStore {
             switch segment {
             case .purchased:
                 purchased = try await purchasedService.fetchPurchased(account: account)
+                logger.info("home purchased loaded count=\(purchased.count)")
             case .testFlight:
                 testFlight = try await testFlightService.fetchTestFlightApps(account: account)
+                logger.info("home testflight loaded count=\(testFlight.count)")
             }
         } catch {
-            errorMessage = error.localizedDescription
+            logger.error("home reload failed segment=\(segment.rawValue): \(StoreDiagnostics.errorSummary(error))")
+            errorMessage = StoreCoreService.friendlyMessage(for: error)
         }
     }
 

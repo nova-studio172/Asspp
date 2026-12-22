@@ -25,12 +25,4 @@ extension View {
     func demoModeEnvironment(_ appStore: AppStore = .this) -> some View {
         environment(\.demoMode, appStore.demoMode)
     }
-
-    /// Redacts a sensitive text value in Demo Mode. Apply to the text
-    /// itself, not to composite rows or controls: the existing
-    /// `redacted(reason:isEnabled:)` helper replaces the whole view.
-    @ViewBuilder
-    func sensitiveText(demoMode: Bool) -> some View {
-        redacted(reason: .placeholder, isEnabled: demoMode)
-    }
 }
