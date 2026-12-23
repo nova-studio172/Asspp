@@ -404,7 +404,7 @@ struct GrandSlamClient {
                                 keyBytes.baseAddress, key.count,
                                 ivBytes.baseAddress,
                                 input.baseAddress, data.count,
-                                out.baseAddress, output.count, &moved)
+                                out.baseAddress, out.count, &moved)
                     }
                 }
             }
