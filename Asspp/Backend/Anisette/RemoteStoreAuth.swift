@@ -60,7 +60,7 @@ enum RemoteAccountStore {
     }
 
     static func loadAll() -> [RemoteStoreAccount] {
-        guard let data = try? storage.data(forKey: key), let data,
+        guard let data = try? storage.data(forKey: key),
               let all = try? JSONDecoder().decode([RemoteStoreAccount].self, from: data)
         else { return [] }
         return all
