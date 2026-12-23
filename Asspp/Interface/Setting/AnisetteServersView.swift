@@ -114,7 +114,7 @@ struct AnisetteServersView: View {
                 if store.onDeviceAnisette {
                     Text("Anisette data is generated on this device. This is the sign-in method Asspp currently uses.")
                 } else {
-                    Text("Anisette data comes from the remote server selected below. Remote Anisette cannot replace the on-device proof App Store sign-in requires, so signing in to a new account needs On-Device Anisette.")
+                    Text("Anisette data comes from the remote server selected below. Sign-in uses GrandSlam authentication with the remote server; it is a fallback for when on-device generation is unavailable and does not affect your existing on-device session.")
                 }
             }
             .font(.footnote)
