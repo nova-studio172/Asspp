@@ -83,6 +83,18 @@ struct AddAccountView: View {
                     defer { isAuthenticating = false }
                     logger.info("starting authentication for user")
                     do {
+                        if !AnisetteStore.isOnDeviceEnabled() {
+                            // Remote-Anisette fallback, fully isolated:
+                            // GrandSlam via the selected remote server,
+                            // credentials in separate storage, the
+                            // on-device session is never touched.
+                            _ = try await RemoteStoreAuth.login(
+                                email: email, password: password,
+                                authCode: code.isEmpty ? nil : code)
+                            logger.info("remote authentication successful for user")
+                            dismiss()
+                            return
+                        }
                         #if os(iOS) && !targetEnvironment(simulator)
                         let core = StoreCoreService.shared
                         let info = try await core.login(
