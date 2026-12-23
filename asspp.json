@@ -7,7 +7,7 @@
       },
       "bundleIdentifier": "wiki.qaq.Asspp",
       "category": "utilities",
-      "developerName": "nova-studio172",
+      "developerName": "Lakr233 & nova-studio172",
       "iconURL": "https://raw.githubusercontent.com/nova-studio172/Asspp-remastered/main/Asspp/App/Assets.xcassets/AppIcon.appiconset/asspp_appstore.png",
       "localizedDescription": "Asspp lets you sign in with your Apple ID on-device, browse and download your purchased apps and historical versions, acquire app licenses, and view/download your TestFlight builds. Originally created by Lakr233; maintained as a fork by nova-studio172. Licensed under GPL-2.0.",
       "name": "Asspp",
@@ -16,12 +16,12 @@
       "tintColor": "#F5A623",
       "versions": [
         {
-          "buildVersion": "0",
+          "buildVersion": "1",
           "date": "2026-12-23T04:30:37Z",
           "downloadURL": "https://github.com/nova-studio172/Asspp-remastered/releases/download/4.2.2/Asspp.ipa",
           "localizedDescription": "Keychain session restore with 2FA prompt, Purchased downloads, license acquisition, version history, TestFlight list/detail/download via Mac store exchange, On-Device/Remote Anisette server list, version-aware concurrent downloads.",
           "minOSVersion": "17.0",
-          "size": 24931159,
+          "size": 24931153,
           "version": "4.2.2"
         }
       ]
