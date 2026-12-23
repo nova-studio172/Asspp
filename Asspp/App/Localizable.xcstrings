@@ -4589,6 +4589,39 @@
           }
         }
       }
+    },
+    "Remote GrandSlam sign-in succeeded, but the App Store exchange failed: %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "远程 GrandSlam 登录成功，但 App Store 交换失败：%@"
+          }
+        }
+      }
+    },
+    "GrandSlam sign-in failed: %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GrandSlam 登录失败：%@"
+          }
+        }
+      }
+    },
+    "Anisette data comes from the remote server selected below. Sign-in uses GrandSlam authentication with the remote server; it is a fallback for when on-device generation is unavailable and does not affect your existing on-device session.": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anisette 数据来自下方选择的远程服务器。登录通过远程服务器进行 GrandSlam 认证；这是设备端生成不可用时的备用方式，不会影响现有的设备端会话。"
+          }
+        }
+      }
     }
   },
   "version": "1.1"
