@@ -141,6 +141,7 @@ class AppStore {
             // Clear per-account TestFlight snapshot and, if this was
             // the Home selection, the persisted selection key.
             AccountScope.remove(dsid: account.account.directoryServicesIdentifier)
+            TestFlightKitService.removeCache(account: account)
             let defaults = UserDefaults.standard
             if defaults.string(forKey: "HomeSelectedAccountID")
                 == HomeStore.selectionKey(for: account)

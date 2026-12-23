@@ -22,7 +22,6 @@ struct TestFlightDetailView: View {
     let account: AppStore.UserAccount?
     @Bindable var store: HomeStore
 
-    @Environment(\.demoMode) private var demoMode
     @State private var whatToTestExpanded = false
     @State private var descriptionExpanded = false
     @State private var copiedBundleID = false
@@ -317,7 +316,6 @@ struct TestFlightDetailView: View {
                 .font(.system(.body, design: .monospaced))
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
-                .redacted(reason: .placeholder, isEnabled: demoMode)
             Button {
                 copyToPasteboard(currentApp.bundleID)
                 copiedBundleID = true

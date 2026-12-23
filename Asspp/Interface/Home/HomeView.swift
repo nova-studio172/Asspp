@@ -203,8 +203,7 @@ struct HomeView: View {
                 NavigationLink(value: app) {
                     AppRowView(
                         name: app.name, developerName: app.developerName,
-                        bundleID: app.bundleID, artworkURL: app.artworkURL,
-                        demoMode: appStore.demoMode
+                        bundleID: app.bundleID, artworkURL: app.artworkURL
                     )
                 }
                 Spacer()
@@ -219,7 +218,7 @@ struct HomeView: View {
                             .font(.caption2.weight(.semibold))
                             .foregroundStyle(.orange)
                     }
-                    if let fraction = DownloadCoordinator.shared.progress(bundleID: app.bundleID) {
+                    if let fraction = DownloadCoordinator.shared.progress(package: app.appPackage) {
                         ProgressView(value: fraction)
                             .frame(width: 64)
                         Text("\(Int(fraction * 100))%")
@@ -253,8 +252,7 @@ struct HomeView: View {
                 HStack(spacing: 12) {
                     AppRowView(
                         name: app.name, developerName: app.developerName,
-                        bundleID: app.bundleID, artworkURL: app.artworkURL,
-                        demoMode: appStore.demoMode
+                        bundleID: app.bundleID, artworkURL: app.artworkURL
                     )
                     Spacer()
                     VStack(alignment: .trailing, spacing: 2) {

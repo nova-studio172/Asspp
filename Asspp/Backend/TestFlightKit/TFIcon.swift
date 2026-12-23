@@ -227,6 +227,40 @@ public enum TFIcon {
         return target
     }
 
+    /// Batch variant for the retired-apps merge: one iTunes Lookup
+    /// request carries every id, instead of up to five sequential
+    /// storefront round-trips per app blocking the list. Tries CN
+    /// then US for whatever is still missing; metadata only.
+    public static func publicArtworkAssets(appIDs: [String],
+                                           log: @escaping @Sendable (String) -> Void) async -> [String: TFIconAsset] {
+        var found: [String: TFIconAsset] = [:]
+        var remaining = appIDs
+        for country in ["cn", "us"] where !remaining.isEmpty {
+            let ids = remaining.joined(separator: ",")
+            guard let url = URL(string: "https://itunes.apple.com/lookup?id=\(ids)&country=\(country)") else { continue }
+            var request = URLRequest(url: url)
+            request.timeoutInterval = 12
+            guard let (data, http) = try? await TFNet.data(for: request, cookieStorage: nil, acceptCookies: false),
+                  http.statusCode == 200,
+                  let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let results = root["results"] as? [[String: Any]] else { continue }
+            for item in results {
+                let trackID = (item["trackId"] as? NSNumber)?.stringValue
+                    ?? (item["trackId"] as? String)
+                guard let trackID, found[trackID] == nil else { continue }
+                let raw = (item["artworkUrl512"] as? String)
+                    ?? (item["artworkUrl100"] as? String)
+                    ?? (item["artworkUrl60"] as? String)
+                if let raw, raw.contains("http") {
+                    found[trackID] = TFIconAsset(urlTemplate: raw, colors: nil, buildID: nil)
+                }
+            }
+            remaining = remaining.filter { found[$0] == nil }
+        }
+        log("icon: batch public artwork \(found.count)/\(appIDs.count)")
+        return found
+    }
+
     /// Last-resort public App Store artwork lookup across common storefronts (metadata only,
     /// no credentials sent) when an app's TestFlight detail endpoint returns 404.
     public static func publicArtworkAsset(appID: String,

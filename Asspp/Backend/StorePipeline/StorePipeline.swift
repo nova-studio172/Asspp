@@ -24,9 +24,16 @@ protocol PurchasedService: Sendable {
 /// pipeline for the signed-in account's testing list.
 protocol TestFlightService: Sendable {
     func fetchTestFlightApps(account: AppStore.UserAccount) async throws -> [TestFlightApp]
+    /// Last successfully fetched list for instant display while a
+    /// fresh fetch runs (stale-while-revalidate); nil if none.
+    func cachedTestFlightApps(account: AppStore.UserAccount) -> [TestFlightApp]?
     /// Downloads the build IPA and returns its local file URL.
     func download(
         _ app: TestFlightApp, account: AppStore.UserAccount,
         progress: @escaping @Sendable (Double) -> Void
     ) async throws -> URL
+}
+
+extension TestFlightService {
+    func cachedTestFlightApps(account: AppStore.UserAccount) -> [TestFlightApp]? { nil }
 }

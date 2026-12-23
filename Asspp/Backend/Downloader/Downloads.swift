@@ -68,7 +68,7 @@ class Downloads {
     }
 
     func downloadRequest(forArchive archive: AppStore.AppPackage) -> PackageManifest? {
-        manifests.first { $0.package.id == archive.id && $0.package.externalVersionID == archive.externalVersionID }
+        manifests.first { $0.package.downloadIdentity == archive.downloadIdentity }
     }
 
     func add(request: PackageManifest) -> PackageManifest {
@@ -85,8 +85,11 @@ class Downloads {
     /// is visible in the Downloads tab from the moment it starts.
     @discardableResult
     func beginExternalDownload(account: AppStore.UserAccount, package: AppStore.AppPackage) -> PackageManifest {
+        // Identity includes version/build: a different version of
+        // the same app gets its own manifest, never this one.
         if let existing = manifests.first(where: {
-            $0.package.id == package.id && $0.state.status == .downloading
+            $0.package.downloadIdentity == package.downloadIdentity
+                && $0.state.status == .downloading
         }) {
             return existing
         }

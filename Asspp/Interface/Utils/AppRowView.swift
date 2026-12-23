@@ -33,13 +33,13 @@ struct AppIconView: View {
 }
 
 /// Icon + name/developer/bundle-id block shared by Home rows.
-/// Bundle ID is redacted in Demo Mode.
+/// Bundle ID is public information and is never redacted, Demo
+/// Mode included (only account/email/token data is masked).
 struct AppRowView: View {
     let name: String
     let developerName: String
     let bundleID: String
     let artworkURL: URL?
-    let demoMode: Bool
 
     var body: some View {
         HStack(spacing: 12) {
@@ -55,7 +55,6 @@ struct AppRowView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
-                    .redacted(reason: .placeholder, isEnabled: demoMode)
             }
         }
     }

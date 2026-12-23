@@ -189,15 +189,11 @@ public enum TFAPI {
 
     /// Fetches all available v3 app details in a single bulk request
     /// (`GET /v3/accounts/{account}/apps?allDetailsCount=10000`, ~0.6s for 20+ apps).
-    /// Any catalog app absent from the v3 array has no active or archived build record on
-    /// Apple's server (would return HTTP 404 on `/v3/.../apps/{id}`) and is synthesized directly
-    /// as `.previouslyTested` without firing per-app 404 requests.
-    public static func allAppDetailsV3(for catalogApps: [TFBetaApp],
-                                       isPhone: Bool = true,
-                                       session: TFSession,
-                                       log: @escaping @Sendable (String) -> Void) async -> [String: TFAppDetail] {
-        guard !catalogApps.isEmpty else { return [:] }
-        let byID = Dictionary(uniqueKeysWithValues: catalogApps.map { ($0.id, $0) })
+    /// Needs only the session, so callers run it in parallel with the
+    /// v4 catalog instead of serially after it.
+    public static func bulkAppDetailsV3(isPhone: Bool = true,
+                                        session: TFSession,
+                                        log: @escaping @Sendable (String) -> Void) async -> [String: TFAppDetail] {
         let account = session.account.isEmpty ? session.dsid : session.account
         let path = "/v3/accounts/\(account)/apps?allDetailsCount=10000"
         var results: [String: TFAppDetail] = [:]
@@ -218,48 +214,56 @@ public enum TFAPI {
             for item in items {
                 guard let id = firstString(in: item, keys: ["appAdamId", "appId", "adamId", "id"]),
                       !id.isEmpty else { continue }
-                let catalogApp = byID[id]
-                let detail = parseDetailPayload(
-                    item,
-                    appID: id,
-                    fallbackName: catalogApp?.name,
-                    fallbackDeveloper: catalogApp?.developerName,
-                    isPhone: isPhone
-                )
-                results[id] = detail
-            }
-            // Any catalog app missing from the v3 bulk response is a retired 404 app.
-            for app in catalogApps where results[app.id] == nil {
-                let publicIcon = await TFIcon.publicArtworkAsset(appID: app.id, log: log)
-                results[app.id] = TFAppDetail(
-                    appID: app.id,
-                    name: app.name,
-                    bundleID: app.bundleID,
-                    developerName: TFAppDetail.cleanDeveloperName(app.developerName ?? ""),
-                    buildID: "",
-                    shortVersion: "",
-                    buildVersion: "",
-                    expirationISO: nil,
-                    releaseDateISO: nil,
-                    whatsNew: nil,
-                    description: nil,
-                    fileSizeBytes: nil,
-                    fileSizeUncompressedBytes: nil,
-                    compatibilityStatement: nil,
-                    supportEmail: nil,
-                    shareURL: nil,
-                    privacyPolicyURL: nil,
-                    supportedDevices: nil,
-                    termsOfService: nil,
-                    availability: .previouslyTested,
-                    incompatiblePlatforms: nil,
-                    iconAsset: publicIcon
+                results[id] = parseDetailPayload(
+                    item, appID: id, fallbackName: nil,
+                    fallbackDeveloper: nil, isPhone: isPhone
                 )
             }
-            log("v3 bulk details: \(items.count) active/archived, \(catalogApps.count - items.count) retired")
+            log("v3 bulk details: \(items.count) active/archived")
         } catch {
-            log("v3 bulk details failed (\(shortText(error))), falling back to per-app fetch")
+            log("v3 bulk details failed (\(shortText(error)))")
         }
+        return results
+    }
+
+    /// Any catalog app missing from the v3 bulk response has no active
+    /// or archived build record on Apple's server (would 404 per-app);
+    /// synthesize it as `.previouslyTested`. Icons come from ONE batch
+    /// public lookup, not sequential per-app storefront probing.
+    public static func mergingRetired(catalogApps: [TFBetaApp],
+                                      details: [String: TFAppDetail],
+                                      log: @escaping @Sendable (String) -> Void) async -> [String: TFAppDetail] {
+        var results = details
+        let retired = catalogApps.filter { results[$0.id] == nil }
+        guard !retired.isEmpty else { return results }
+        let icons = await TFIcon.publicArtworkAssets(appIDs: retired.map(\.id), log: log)
+        for app in retired {
+            results[app.id] = TFAppDetail(
+                appID: app.id,
+                name: app.name,
+                bundleID: app.bundleID,
+                developerName: TFAppDetail.cleanDeveloperName(app.developerName ?? ""),
+                buildID: "",
+                shortVersion: "",
+                buildVersion: "",
+                expirationISO: nil,
+                releaseDateISO: nil,
+                whatsNew: nil,
+                description: nil,
+                fileSizeBytes: nil,
+                fileSizeUncompressedBytes: nil,
+                compatibilityStatement: nil,
+                supportEmail: nil,
+                shareURL: nil,
+                privacyPolicyURL: nil,
+                supportedDevices: nil,
+                termsOfService: nil,
+                availability: .previouslyTested,
+                incompatiblePlatforms: nil,
+                iconAsset: icons[app.id]
+            )
+        }
+        log("v3 bulk details: \(retired.count) retired synthesized")
         return results
     }
 

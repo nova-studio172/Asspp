@@ -80,7 +80,7 @@ struct PurchasedApp: Identifiable, Hashable, Sendable {
     }
 }
 
-enum TestFlightDownloadState: Equatable, Hashable, Sendable {
+enum TestFlightDownloadState: Equatable, Hashable, Sendable, Codable {
     case idle
     case downloading(progress: Double)
     case downloaded
@@ -94,7 +94,7 @@ enum TestFlightDownloadState: Equatable, Hashable, Sendable {
 }
 
 /// One beta app in the signed-in account's TestFlight testing list.
-struct TestFlightApp: Identifiable, Hashable, Sendable {
+struct TestFlightApp: Identifiable, Hashable, Sendable, Codable {
     var accountID: String
     var appID: String
     var bundleID: String

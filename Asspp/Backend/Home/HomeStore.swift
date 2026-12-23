@@ -134,8 +134,30 @@ final class HomeStore {
                 purchased = try await purchasedService.fetchPurchased(account: account)
                 logger.info("home purchased loaded count=\(purchased.count)")
             case .testFlight:
-                testFlight = try await testFlightService.fetchTestFlightApps(account: account)
-                logger.info("home testflight loaded count=\(testFlight.count)")
+                // Stale-while-revalidate: cached list renders
+                // instantly; the fresh fetch replaces it when it
+                // lands. A refresh failure with cache on screen
+                // keeps the cache instead of an error banner.
+                let cached = testFlightService.cachedTestFlightApps(account: account)
+                if testFlight.isEmpty, let cached {
+                    testFlight = cached
+                }
+                do {
+                    let fresh = try await testFlightService.fetchTestFlightApps(account: account)
+                    // Preserve in-flight download state across the swap.
+                    let busy = Dictionary(uniqueKeysWithValues: testFlight.compactMap {
+                        $0.downloadState.isBusy ? ($0.id, $0.downloadState) : nil
+                    })
+                    testFlight = fresh.map { app in
+                        var app = app
+                        if let state = busy[app.id] { app.downloadState = state }
+                        return app
+                    }
+                    logger.info("home testflight loaded count=\(testFlight.count)")
+                } catch {
+                    if testFlight.isEmpty { throw error }
+                    logger.error("home testflight refresh failed, keeping cache: \(StoreDiagnostics.errorSummary(error))")
+                }
             }
         } catch {
             logger.error("home reload failed segment=\(segment.rawValue): \(StoreDiagnostics.errorSummary(error))")
@@ -149,7 +171,7 @@ final class HomeStore {
     func downloadPurchased(_ app: PurchasedApp, account: AppStore.UserAccount) async {
         // Shared coordinator state is the single source of truth;
         // a download started from Search/detail already shows here.
-        guard !DownloadCoordinator.shared.isDownloading(bundleID: app.bundleID) else { return }
+        guard !DownloadCoordinator.shared.isDownloading(package: app.appPackage) else { return }
         errorMessage = nil
         do {
             _ = try await DownloadCoordinator.shared.requestDownload(

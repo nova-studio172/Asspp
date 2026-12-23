@@ -271,11 +271,58 @@ struct TestFlightKitService: TestFlightService {
 
     func fetchTestFlightApps(account: AppStore.UserAccount) async throws -> [TestFlightApp] {
         let auth = try await authenticate(account: account)
-        let catalog = try await TFAPI.catalog(session: auth.session, log: Self.log)
-        let details = await TFAPI.allAppDetailsV3(
-            for: catalog, session: auth.session, log: Self.log)
-        return catalog.map { app in
+        // Catalog and bulk details both need only the session:
+        // run them concurrently instead of two serial round-trips
+        // with allDetailsCount payloads back to back.
+        async let catalogFetch = TFAPI.catalog(session: auth.session, log: Self.log)
+        async let detailsFetch = TFAPI.bulkAppDetailsV3(session: auth.session, log: Self.log)
+        let catalog = try await catalogFetch
+        let bulk = await detailsFetch
+        let details = await TFAPI.mergingRetired(
+            catalogApps: catalog, details: bulk, log: Self.log)
+        let apps = catalog.map { app in
             Self.map(catalog: app, detail: details[app.id], accountID: account.id)
+        }
+        Self.storeCache(apps, account: account)
+        return apps
+    }
+
+    // MARK: - List cache (stale-while-revalidate)
+
+    /// Last fetched list per account, shown instantly on the next
+    /// visit while a fresh fetch runs in the background. Keyed by a
+    /// hash of the account id; contains no session material.
+    private static func cacheURL(account: AppStore.UserAccount) -> URL? {
+        guard let base = FileManager.default.urls(
+            for: .applicationSupportDirectory, in: .userDomainMask).first else { return nil }
+        let digest = account.id.utf8.reduce(UInt64(1469598103934665603)) {
+            ($0 ^ UInt64($1)) &* 1099511628211
+        }
+        return base.appendingPathComponent("Asspp/TestFlightCache", isDirectory: true)
+            .appendingPathComponent(String(digest, radix: 16) + ".json")
+    }
+
+    func cachedTestFlightApps(account: AppStore.UserAccount) -> [TestFlightApp]? {
+        guard let url = Self.cacheURL(account: account),
+              let data = try? Data(contentsOf: url),
+              let apps = try? JSONDecoder().decode([TestFlightApp].self, from: data),
+              !apps.isEmpty else { return nil }
+        return apps.map { var app = $0; app.downloadState = .idle; return app }
+    }
+
+    static func removeCache(account: AppStore.UserAccount) {
+        if let url = cacheURL(account: account) {
+            try? FileManager.default.removeItem(at: url)
+        }
+    }
+
+    private static func storeCache(_ apps: [TestFlightApp], account: AppStore.UserAccount) {
+        guard let url = cacheURL(account: account) else { return }
+        let snapshot = apps.map { var app = $0; app.downloadState = .idle; return app }
+        try? FileManager.default.createDirectory(
+            at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        if let data = try? JSONEncoder().encode(snapshot) {
+            try? data.write(to: url, options: .atomic)
         }
     }
 

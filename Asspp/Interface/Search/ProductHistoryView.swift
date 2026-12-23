@@ -32,6 +32,15 @@ struct ProductHistoryView: View {
                             Text(pkg.software.version)
                                 .foregroundStyle(.accent)
                             Spacer()
+                            // Per-version progress: another version
+                            // downloading does not light this row up.
+                            if let fraction = DownloadCoordinator.shared.progress(package: pkg) {
+                                ProgressView(value: fraction)
+                                    .frame(width: 64)
+                                Text("\(Int(fraction * 100))%")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
                         }
                         .contentShape(Rectangle())
                     }

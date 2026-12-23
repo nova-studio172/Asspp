@@ -20,18 +20,22 @@ import Observation
 final class DownloadCoordinator {
     static let shared = DownloadCoordinator()
 
-    /// In-flight progress by bundle ID, for row-level indicators.
-    /// THE shared download state: every surface (Home purchased
-    /// rows, search detail, purchased detail, Downloads tab) reads
-    /// this, keyed by bundle ID, so a download started anywhere
-    /// shows as downloading everywhere for the same app.
-    private(set) var progressByBundleID: [String: Double] = [:]
+    /// In-flight progress by version-aware download identity
+    /// (`AppPackage.downloadIdentity`: bundle ID + version, or
+    /// bundle ID + TestFlight version/build), for row-level
+    /// indicators. THE shared download state: every surface (Home
+    /// purchased rows, search detail, purchased detail, version
+    /// history, Downloads tab) reads this, so a download started
+    /// anywhere shows as downloading everywhere for the same
+    /// version — while a different version of the same app has
+    /// its own slot and its progress never bleeds across.
+    private(set) var progressByIdentity: [String: Double] = [:]
 
     #if os(iOS) && !targetEnvironment(simulator)
     private var cancelTokens: [UUID: FfiCancelToken] = [:]
     #endif
     private var downloadTasks: [UUID: Task<Void, Never>] = [:]
-    private var manifestBundleIDs: [UUID: String] = [:]
+    private var manifestIdentities: [UUID: String] = [:]
 
     /// Cancels an in-flight download (Downloads-tab delete/suspend):
     /// aborts the FFI transfer and clears shared progress so no
@@ -44,16 +48,17 @@ final class DownloadCoordinator {
         #endif
         downloadTasks[manifest.id]?.cancel()
         downloadTasks[manifest.id] = nil
-        if let bundleID = manifestBundleIDs[manifest.id] {
-            progressByBundleID[bundleID] = nil
-            manifestBundleIDs[manifest.id] = nil
-        }
-        progressByBundleID[manifest.package.software.bundleID] = nil
+        // Only this manifest's identity slot clears; another
+        // version of the same app keeps downloading untouched.
+        let identity = manifestIdentities[manifest.id] ?? manifest.package.downloadIdentity
+        progressByIdentity[identity] = nil
+        manifestIdentities[manifest.id] = nil
     }
 
-    private func register(manifest: PackageManifest, bundleID: String) {
-        manifestBundleIDs[manifest.id] = bundleID
-        progressByBundleID[bundleID] = 0
+    private func register(manifest: PackageManifest) {
+        let identity = manifest.package.downloadIdentity
+        manifestIdentities[manifest.id] = identity
+        progressByIdentity[identity] = 0
     }
 
     private func unregister(manifest: PackageManifest) {
@@ -61,29 +66,31 @@ final class DownloadCoordinator {
         #if os(iOS) && !targetEnvironment(simulator)
         cancelTokens[manifest.id] = nil
         #endif
-        if let bundleID = manifestBundleIDs[manifest.id] {
-            // Only clear if no other manifest for same app runs.
+        if let identity = manifestIdentities[manifest.id] {
+            // Only clear if no other manifest for the same
+            // version/build runs.
             let stillRunning = Downloads.this.manifests.contains {
                 $0.id != manifest.id
-                    && $0.package.software.bundleID == bundleID
+                    && $0.package.downloadIdentity == identity
                     && $0.state.status == .downloading
             }
-            if !stillRunning { progressByBundleID[bundleID] = nil }
-            manifestBundleIDs[manifest.id] = nil
+            if !stillRunning { progressByIdentity[identity] = nil }
+            manifestIdentities[manifest.id] = nil
         }
     }
 
     private init() {}
 
-    func isDownloading(bundleID: String) -> Bool {
-        progressByBundleID[bundleID] != nil
+    func isDownloading(package: AppStore.AppPackage) -> Bool {
+        progressByIdentity[package.downloadIdentity] != nil
             || Downloads.this.manifests.contains {
-                $0.package.software.bundleID == bundleID && $0.state.status == .downloading
+                $0.package.downloadIdentity == package.downloadIdentity
+                    && $0.state.status == .downloading
             }
     }
 
-    func progress(bundleID: String) -> Double? {
-        progressByBundleID[bundleID]
+    func progress(package: AppStore.AppPackage) -> Double? {
+        progressByIdentity[package.downloadIdentity]
     }
 
     // MARK: - Store download (purchased / product / history / direct)
@@ -101,8 +108,7 @@ final class DownloadCoordinator {
         let bundleID = package.software.bundleID
         logger.info("download requested bundle=\(bundleID)")
         if let existing = Downloads.this.manifests.first(where: {
-            $0.package.software.bundleID == bundleID
-                && $0.package.externalVersionID == package.externalVersionID
+            $0.package.downloadIdentity == package.downloadIdentity
                 && $0.state.status == .downloading
         }) {
             return existing
@@ -110,7 +116,7 @@ final class DownloadCoordinator {
 
         #if os(iOS) && !targetEnvironment(simulator)
         let manifest = Downloads.this.beginExternalDownload(account: account, package: package)
-        register(manifest: manifest, bundleID: bundleID)
+        register(manifest: manifest)
         let cancelToken = FfiCancelToken()
         cancelTokens[manifest.id] = cancelToken
         downloadTasks[manifest.id] = Task { @MainActor in
@@ -127,7 +133,7 @@ final class DownloadCoordinator {
                         cancelToken: cancelToken
                     ) { fraction in
                         Task { @MainActor in
-                            self.progressByBundleID[bundleID] = fraction
+                            self.progressByIdentity[package.downloadIdentity] = fraction
                             Downloads.this.updateExternalDownload(manifest, percent: fraction)
                         }
                     }
@@ -209,7 +215,7 @@ final class DownloadCoordinator {
         service: any TestFlightService = TestFlightKitService(),
         onState: @escaping @MainActor (TestFlightDownloadState) -> Void = { _ in }
     ) -> PackageManifest {
-        let package = AppStore.AppPackage(software: ApplePackage.Software(
+        var package = AppStore.AppPackage(software: ApplePackage.Software(
             id: Int64(app.appID) ?? 0,
             bundleID: app.bundleID,
             name: app.name,
@@ -226,19 +232,23 @@ final class DownloadCoordinator {
             formattedPrice: nil,
             primaryGenreName: ""
         ))
+        // Build-aware identity: another build of the same app is a
+        // separate download, not a duplicate of this one.
+        package.testFlightBuild = app.buildNumber
         if let existing = Downloads.this.manifests.first(where: {
-            $0.package.software.bundleID == app.bundleID && $0.state.status == .downloading
+            $0.package.downloadIdentity == package.downloadIdentity
+                && $0.state.status == .downloading
         }) {
             return existing
         }
         let manifest = Downloads.this.beginExternalDownload(account: account, package: package)
-        register(manifest: manifest, bundleID: app.bundleID)
+        register(manifest: manifest)
         onState(.downloading(progress: 0))
         downloadTasks[manifest.id] = Task { @MainActor in
             do {
                 let fileURL = try await service.download(app, account: account) { fraction in
                     Task { @MainActor in
-                        self.progressByBundleID[app.bundleID] = fraction
+                        self.progressByIdentity[package.downloadIdentity] = fraction
                         Downloads.this.updateExternalDownload(manifest, percent: fraction)
                         onState(.downloading(progress: fraction))
                     }
