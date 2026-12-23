@@ -17,7 +17,7 @@
       "versions": [
         {
           "buildVersion": "2",
-          "date": "2026-12-24T18:01:00Z",
+          "date": "2026-12-23T18:01:00Z",
           "downloadURL": "https://github.com/nova-studio172/Asspp-remastered/releases/download/4.2.3/Asspp.ipa",
           "localizedDescription": "Keychain session restore with 2FA prompt, Purchased downloads, license acquisition, version history, TestFlight list/detail/download via Mac store exchange, On-Device/Remote Anisette server list, version-aware concurrent downloads.",
           "minOSVersion": "17.0",
