@@ -563,6 +563,22 @@ final class StoreCoreService: StoreSessionProvider, @unchecked Sendable {
         )
     }
 
+    /// The Packages store is the single source of truth for finished
+    /// IPAs; anything still in the core's download store is a leftover
+    /// duplicate (pre-move builds copied instead of moving). Delete it
+    /// so removing a download actually frees the space.
+    func purgeCoreDownloadStore() {
+        #if os(iOS) && !targetEnvironment(simulator)
+        Task.detached(priority: .utility) { [weak self] in
+            guard let self, let core = try? self.requireCore() else { return }
+            for item in (try? core.listDownloads()) ?? [] {
+                try? core.deleteDownload(id: item.id)
+                try? FileManager.default.removeItem(atPath: item.filePath)
+            }
+        }
+        #endif
+    }
+
     func purchasedApps() async throws -> [FfiPurchasedApp] {
         do {
             return try await requireCore().listPurchasedApps()
@@ -617,6 +633,8 @@ final class StoreCoreService: StoreSessionProvider, @unchecked Sendable {
 final class StoreCoreService: StoreSessionProvider, @unchecked Sendable {
     static let shared = StoreCoreService()
     private init() {}
+
+    func purgeCoreDownloadStore() {}
 
     func login(email: String, password: String, authCode: String?) async throws -> Never {
         throw StoreCoreError.unavailableOnThisPlatform
