@@ -83,9 +83,7 @@ _`ipatool-ios` and `localhost.direct` are no longer used in the project._
 
 ## 📄 License
 
-GNU General Public License v2.0.
-
-This work is distributed under GPL-2.0. See "LICENSE" (./LICENSE) for the full license text and "NOTICE.md" (./NOTICE.md) for the original Asspp MIT notice and other third-party notices.
+GNU General Public License v2.0. This work is distributed under GPL-2.0. See [LICENSE](./LICENSE) for the full text and [NOTICE.md](./NOTICE.md) for the original Asspp MIT notice and other third-party notices.
 
 ## Sponsor
 
