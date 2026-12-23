@@ -61,6 +61,9 @@ class Downloads {
             manifests[idx].state.resetIfNotCompleted()
         }
         refreshRunningTaskCount()
+        // Reclaim space from duplicate IPAs left in the core store by
+        // older builds, even if the user already deleted everything.
+        StoreCoreService.shared.purgeCoreDownloadStore()
     }
 
     func saveManifests() {
@@ -110,13 +113,28 @@ class Downloads {
     /// Copies the finished IPA into the Packages store and marks the
     /// manifest completed; PackageView can then install/share it.
     func finishExternalDownload(_ manifest: PackageManifest, ipaAt fileURL: URL) throws {
+        // Deleted while downloading: do not resurrect it, and remove
+        // whatever partial/finished file the transfer produced.
+        guard manifests.contains(where: { $0.id == manifest.id }) else {
+            try? FileManager.default.removeItem(at: fileURL)
+            StoreCoreService.shared.purgeCoreDownloadStore()
+            return
+        }
         let target = manifest.targetLocation
         try FileManager.default.createDirectory(
             at: target.deletingLastPathComponent(), withIntermediateDirectories: true
         )
         try? FileManager.default.removeItem(at: target)
         if fileURL.standardizedFileURL != target.standardizedFileURL {
-            try FileManager.default.copyItem(at: fileURL, to: target)
+            // Move, not copy: the core's own download store would
+            // otherwise keep a second full IPA forever, and deleting
+            // from Downloads only removed this copy (1GB leak).
+            do {
+                try FileManager.default.moveItem(at: fileURL, to: target)
+            } catch {
+                try FileManager.default.copyItem(at: fileURL, to: target)
+                try? FileManager.default.removeItem(at: fileURL)
+            }
         }
         manifest.state.complete()
         refreshRunningTaskCount()
@@ -124,6 +142,10 @@ class Downloads {
     }
 
     func failExternalDownload(_ manifest: PackageManifest, message: String) {
+        guard manifests.contains(where: { $0.id == manifest.id }) else {
+            StoreCoreService.shared.purgeCoreDownloadStore()
+            return
+        }
         manifest.state.error = message
         refreshRunningTaskCount()
         saveManifests()
@@ -260,6 +282,11 @@ class Downloads {
         DiggerManager.shared.cancelTask(for: request.url)
         registeredCallbacks.remove(request.id)
         request.delete()
+        StoreCoreService.shared.purgeCoreDownloadStore()
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            StoreCoreService.shared.purgeCoreDownloadStore()
+        }
         manifests.removeAll(where: { $0.id == request.id })
         refreshRunningTaskCount()
     }
@@ -276,6 +303,7 @@ class Downloads {
     func removeAll() {
         manifests.forEach { DownloadCoordinator.shared.cancelDownload(manifest: $0) }
         manifests.forEach { $0.delete() }
+        StoreCoreService.shared.purgeCoreDownloadStore()
         manifests.removeAll()
         registeredCallbacks.removeAll()
         refreshRunningTaskCount()
