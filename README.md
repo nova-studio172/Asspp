@@ -28,12 +28,12 @@ Fork this repository to automatically build and sign the app with your own devel
 
 #### Option 2: Manual Install
 
-1.  Download the latest `.ipa` from [Releases](https://github.com/Lakr233/Asspp/releases).
+1.  Download the latest `.ipa` from [Releases](https://github.com/nova-studio172/Asspp/releases).
 2.  Sign and install using your preferred tool (e.g., SideStore, AltStore, TrollStore, or other signing service).
 
 ### macOS
 
-1.  Download the latest `.zip` from [Releases](https://github.com/Lakr233/Asspp/releases).
+1.  Download the latest `.zip` from [Releases]([https://github.com/Lakr233/Asspp/releases](https://github.com/nova-studio172/Asspp/releases)).
 2.  Unzip and move `Asspp.app` to your Applications folder.
 3.  **First Run and Trusting the App (Recommended)**:
     1.  Try double-clicking to open the app. If you see "App can’t be opened because the developer cannot be verified" or a similar message:
