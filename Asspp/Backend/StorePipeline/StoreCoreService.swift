@@ -162,14 +162,30 @@ final class StoreCoreService: StoreSessionProvider, @unchecked Sendable {
     }
 
 
+    /// The redacted `[diag http=… failureType=… cookies=[…]]` suffix
+    /// the Rust core appends to Mac-exchange failures, if present.
+    /// Cookie names only (DSID redacted in Rust), safe to show in a
+    /// screenshot so the next failure is pinpointable.
+    static func diagnosticSuffix(in message: String) -> String? {
+        guard let range = message.range(of: " [diag ") else { return nil }
+        return String(message[range.lowerBound...])
+    }
+
     /// Maps raw FFI errors to user-facing text; never dump
-    /// FfiError.Internal(...) debug descriptions into the UI.
+    /// FfiError.Internal(...) debug descriptions into the UI. The
+    /// redacted `[diag …]` suffix is the one exception: it is kept so
+    /// Mac store exchange failures name the HTTP status, Apple's
+    /// failureType/message, and the cookie names received.
     static func friendlyMessage(for error: Error) -> String {
         if let ffi = error as? FfiError {
             switch ffi {
             case let .Internal(message):
                 if message.contains("already being downloaded") {
                     return String(localized: "This app is already downloading. Check the Downloads tab.")
+                }
+                if let diag = diagnosticSuffix(in: message) {
+                    let head = message[..<message.range(of: " [diag ")!.lowerBound]
+                    return String(head) + diag
                 }
                 return String(localized: "Download failed. Please try again.")
             case .LicenseRequired:

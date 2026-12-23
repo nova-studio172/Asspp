@@ -170,9 +170,14 @@ struct TestFlightKitService: TestFlightService {
             if case let .invariant(_, _, actual) = error {
                 let detail = actual.hasPrefix("缺少 ")
                     ? String(actual.dropFirst(3)) : actual
+                // Received cookie names (redacted) ride along so a
+                // screenshot shows what the exchange actually got.
+                let received = TFRedaction.clean(
+                    merged.keys.sorted().joined(separator: ","))
                 throw TFError.staged(String(
                     format: String(localized: "Mac store exchange finished but the session is still incomplete (missing %@). Pull to refresh to try again."),
-                    TFRedaction.clean(detail)))
+                    TFRedaction.clean(detail))
+                    + " [diag cookies=[\(received)]]")
             }
             throw error
         }
